@@ -3,7 +3,7 @@
    ========================================================= */
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
-export const pct = (a: number, b: number) => Math.round((a / b) * 1000) / 10;
+export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
 
 export function PageHeader({
   lead,
@@ -136,27 +136,48 @@ export function TableShell({ children }: { children: React.ReactNode }) {
   return <div className="-mx-5 overflow-x-auto px-5">{children}</div>;
 }
 
-export function Pagination({ summary, pages = [1] }: { summary: React.ReactNode; pages?: number[] }) {
+/** Pie de tabla. Los botones solo aparecen si se pasa `onPage` (paginación en el cliente). */
+export function Pagination({
+  summary,
+  page = 1,
+  pageCount = 1,
+  onPage,
+}: {
+  summary: React.ReactNode;
+  page?: number;
+  pageCount?: number;
+  onPage?: (page: number) => void;
+}) {
+  const nav = "cursor-pointer rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-ink hover:bg-slate-50 disabled:cursor-default disabled:opacity-40";
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12px] text-muted">
       <span>{summary}</span>
-      <div className="flex items-center gap-1.5">
-        <button type="button" className="cursor-pointer rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-ink hover:bg-slate-50">
-          Anterior
-        </button>
-        {pages.map((p, i) => (
-          <button
-            key={p}
-            type="button"
-            className={`size-7 cursor-pointer rounded-md font-bold ${i === 0 ? "bg-brand text-white" : "border border-slate-200 text-ink hover:bg-slate-50"}`}
-          >
-            {p}
+      {onPage && pageCount > 1 && (
+        <div className="flex items-center gap-1.5">
+          <button type="button" className={nav} disabled={page <= 1} onClick={() => onPage(page - 1)}>
+            Anterior
           </button>
-        ))}
-        <button type="button" className="cursor-pointer rounded-md border border-slate-200 px-2.5 py-1 font-semibold text-ink hover:bg-slate-50">
-          Siguiente
-        </button>
-      </div>
+          {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPage(p)}
+              className={`size-7 cursor-pointer rounded-md font-bold ${p === page ? "bg-brand text-white" : "border border-slate-200 text-ink hover:bg-slate-50"}`}
+            >
+              {p}
+            </button>
+          ))}
+          <button type="button" className={nav} disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
+            Siguiente
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+export function EmptyState({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="rounded-2xl border border-dashed border-slate-300 bg-white py-12 text-center text-sm text-muted">{children}</p>
   );
 }

@@ -1,25 +1,18 @@
+import Link from "next/link";
+import { formatDayLong, getReport, getSelectedEvent } from "@/lib/services/admin";
 import { HourlyBars } from "../_components/charts";
-import { Button, Card, PageHeader, TableShell, fmt, pct } from "../_components/ui";
-import { auditRows, capacity, currentEvent, hourlyScans } from "../_data";
+import { Button, Card, EmptyState, PageHeader, TableShell, fmt, pct } from "../_components/ui";
 
-function Select({ children }: { children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] font-bold text-ink hover:border-slate-300"
-    >
-      {children}
-      <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.5">
-        <polyline points="6 9 12 15 18 9" />
-      </svg>
-    </button>
-  );
-}
+export default async function AdminReportes({ searchParams }: PageProps<"/admin/reportes">) {
+  const { dia } = await searchParams;
+  const event = await getSelectedEvent();
+  if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 
-export default function AdminReportes() {
+  const { capacity, days, day, hourly, peak, gates, audit } = await getReport(event, typeof dia === "string" ? dia : undefined);
+  const registered = capacity.reserved;
   const attended = capacity.checkedIn;
-  const noShow = capacity.max - attended;
-  const peak = hourlyScans.reduce((a, b) => (b.value > a.value ? b : a));
+  const noShow = Math.max(0, registered - attended);
+  const dayHref = (d: string) => `/admin/reportes?dia=${d}`;
 
   return (
     <>
@@ -33,7 +26,7 @@ export default function AdminReportes() {
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             </svg>
             <span className="leading-tight">
-              <strong className="block text-[12.5px] text-ink">{currentEvent.name}</strong>
+              <strong className="block text-[12.5px] text-ink">{event.name}</strong>
               <span className="text-[10.5px] text-muted">Auditoría Oficial Disponible • SHA-256</span>
             </span>
           </div>
@@ -58,7 +51,7 @@ export default function AdminReportes() {
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
               Detalle fila por fila con 100% de asistentes, diferenciando ingresos efectivos, ausencias, cédulas y marcas de tiempo exactas.
             </p>
-            <p className="mt-2 text-[11px] font-semibold text-muted">📄 ~2.4 MB • {fmt(capacity.max)} registros • Fórmulas y tablas dinámicas</p>
+            <p className="mt-2 text-[11px] font-semibold text-muted">📄 ~2.4 MB • {fmt(registered)} registros • Fórmulas y tablas dinámicas</p>
           </div>
           <Button variant="success" className="mt-4 w-full py-3">
             ⤓ Descargar Archivo Excel (.xlsx)
@@ -96,32 +89,43 @@ export default function AdminReportes() {
             <h3 className="text-[16px] font-extrabold text-ink">Vista Previa de Resumen de Auditoría</h3>
             <p className="mt-0.5 text-[12px] text-muted">Verifica las métricas consolidadas antes de exportar el balance definitivo.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Select>{currentEvent.name}</Select>
-            <Select>24 Octubre 2026 - Día 1</Select>
-          </div>
+          {days.length > 0 && (
+            <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+              {[...days].reverse().map((d, i) => (
+                <Link
+                  key={d}
+                  href={dayHref(d)}
+                  className={`rounded-md px-3 py-1.5 text-[12px] font-bold transition-colors ${
+                    d === day ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {formatDayLong(d)} · Día {i + 1}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
             <p className="text-[10px] font-extrabold tracking-[0.06em] text-muted">TOTAL REGISTRADOS</p>
-            <p className="text-[26px] font-extrabold text-ink">{fmt(capacity.max)}</p>
-            <p className="text-[11px] text-muted">100% de la emisión habilitada</p>
+            <p className="text-[26px] font-extrabold text-ink">{fmt(registered)}</p>
+            <p className="text-[11px] text-muted">{pct(registered, capacity.max)}% del aforo ({fmt(capacity.max)})</p>
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
             <p className="text-[10px] font-extrabold tracking-[0.06em] text-emerald-700">ASISTIERON (EFECTIVOS)</p>
             <p className="text-[26px] font-extrabold text-emerald-700">{fmt(attended)}</p>
-            <p className="text-[11px] text-emerald-700/80">{pct(attended, capacity.max)}% aforo real validado</p>
+            <p className="text-[11px] text-emerald-700/80">{pct(attended, registered)}% de los registrados</p>
           </div>
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5">
             <p className="text-[10px] font-extrabold tracking-[0.06em] text-amber-700">AUSENCIAS / NO-SHOW</p>
             <p className="text-[26px] font-extrabold text-amber-700">{fmt(noShow)}</p>
-            <p className="text-[11px] text-amber-700/80">{pct(noShow, capacity.max)}% dentro del margen</p>
+            <p className="text-[11px] text-amber-700/80">{pct(noShow, registered)}% aún sin ingresar</p>
           </div>
           <div className="rounded-xl border border-brand-border bg-brand-surface p-3.5">
             <p className="text-[10px] font-extrabold tracking-[0.06em] text-brand">HORA PICO DE INGRESO</p>
-            <p className="text-[22px] font-extrabold text-brand">19:30 – 20:00</p>
-            <p className="text-[11px] text-brand/80">Pico: {peak.value} escaneos en 30 min</p>
+            <p className="text-[22px] font-extrabold text-brand">{peak ? peak.range : "—"}</p>
+            <p className="text-[11px] text-brand/80">{peak ? `Pico: ${fmt(peak.value)} ingresos en 1 hora` : "Sin ingresos registrados"}</p>
           </div>
         </div>
 
@@ -137,7 +141,7 @@ export default function AdminReportes() {
               </span>
             </div>
           </div>
-          <HourlyBars data={hourlyScans} />
+          {hourly.length > 0 ? <HourlyBars data={hourly} /> : <EmptyState>Este evento aún no registra ingresos.</EmptyState>}
         </div>
 
         <TableShell>
@@ -145,22 +149,35 @@ export default function AdminReportes() {
             <thead className="bg-slate-50">
               <tr className="text-[10.5px] font-extrabold tracking-[0.06em] text-muted">
                 <th className="px-4 py-2.5">INTERVALO HORARIO</th>
-                <th>AFLUENCIA PUERTA NORTE</th>
-                <th>AFLUENCIA PUERTA SUR (VIP)</th>
+                {gates.map((g) => (
+                  <th key={g}>{g.toUpperCase()}</th>
+                ))}
                 <th>FLUJO ACUMULADO</th>
                 <th>VELOCIDAD PROMEDIO</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {auditRows.map((r) => (
+              {audit.map((r) => (
                 <tr key={r.range}>
                   <td className="px-4 py-3 font-bold text-ink">{r.range}</td>
-                  <td className="text-muted">{r.north} escaneos</td>
-                  <td className="text-muted">{r.south} escaneos</td>
-                  <td className="font-extrabold text-brand">{r.cumulative}</td>
-                  <td className="font-bold text-emerald-600">{r.speed}</td>
+                  {r.perGate.map((n, i) => (
+                    <td key={gates[i]} className="text-muted">
+                      {fmt(n)} ingresos
+                    </td>
+                  ))}
+                  <td className="font-extrabold text-brand">
+                    {fmt(r.cumulative)} asistentes ({r.cumulativePct}%)
+                  </td>
+                  <td className="font-bold text-emerald-600">{r.perMin} ingresos/min</td>
                 </tr>
               ))}
+              {audit.length === 0 && (
+                <tr>
+                  <td colSpan={gates.length + 3} className="py-8 text-center text-muted">
+                    Sin datos de auditoría para este evento.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </TableShell>

@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
 import { Badge, Progress, fmt, pct, type Tone } from "../_components/ui";
-import { events, type EventStatus } from "../_data";
+import type { EventItem, EventStatus } from "@/lib/types";
 
 const statusInfo: Record<EventStatus, { label: string; tone: Tone; dot?: boolean }> = {
   live: { label: "En curso", tone: "green", dot: true },
@@ -21,7 +23,7 @@ const filters: { id: "all" | EventStatus; label: string }[] = [
 // "Activos" incluye el evento en curso
 const matches = (f: "all" | EventStatus, s: EventStatus) => f === "all" || f === s || (f === "selling" && s === "live");
 
-export default function EventsList() {
+export default function EventsList({ events }: { events: EventItem[] }) {
   const [filter, setFilter] = useState<"all" | EventStatus>("all");
   const [q, setQ] = useState("");
 
@@ -86,6 +88,16 @@ export default function EventsList() {
                 <span className="mt-1 text-[10px] font-bold tracking-[0.08em] text-muted">{e.month}</span>
               </div>
 
+              {e.image && (
+                <Image
+                  src={e.image}
+                  alt={`Imagen de ${e.name}`}
+                  width={56}
+                  height={70}
+                  className={`h-[70px] w-14 rounded-lg object-cover ${done ? "grayscale" : ""}`}
+                />
+              )}
+
               <div className="min-w-[220px] flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className={`text-[16px] font-extrabold ${done ? "text-muted" : "text-ink"}`}>{e.name}</h3>
@@ -123,7 +135,9 @@ export default function EventsList() {
                   </>
                 ) : (
                   <>
-                    <ActionButton>Editar</ActionButton>
+                    <Link href={`/admin/eventos/${e.id}/editar`} className={actionCls}>
+                      Editar
+                    </Link>
                     <ActionButton>Configurar</ActionButton>
                   </>
                 )}
@@ -141,12 +155,12 @@ export default function EventsList() {
   );
 }
 
+const actionCls =
+  "cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] font-bold text-ink transition-colors hover:bg-slate-50";
+
 function ActionButton({ children }: { children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] font-bold text-ink transition-colors hover:bg-slate-50"
-    >
+    <button type="button" className={actionCls}>
       {children}
     </button>
   );

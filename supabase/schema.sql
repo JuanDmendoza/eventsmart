@@ -1,0 +1,203 @@
+-- =========================================================
+-- EventSmart — esquema de base de datos (Supabase / Postgres)
+-- Ejecutar en: Supabase → SQL Editor. Es re-ejecutable.
+-- =========================================================
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- ---------- Tipos ----------
+do $$ begin
+  create type user_role     as enum ('admin', 'staff', 'user');
+  create type event_status  as enum ('live', 'selling', 'upcoming', 'done');
+  create type pass_type     as enum ('General', 'VIP Lounge', 'VIP Gold', 'Fast-Track / Palco');
+  create type ticket_status as enum ('Confirmado', 'Ingresado', 'Cancelado');
+  create type scan_result   as enum ('valid', 'used', 'invalid');
+exception when duplicate_object then null; end $$;
+
+-- ---------- Tablas ----------
+
+-- Perfil de cada usuario de Supabase Auth (el rol vive aquí, no en el cliente).
+create table if not exists public.profiles (
+  id         uuid primary key references auth.users (id) on delete cascade,
+  full_name  text not null,
+  dni        text unique,
+  role       user_role not null default 'user',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.events (
+  id         uuid primary key default gen_random_uuid(),
+  slug       text not null unique,
+  name       text not null,
+  venue      text not null,
+  city       text,
+  genre      text,
+  category   text,
+  status     event_status not null default 'upcoming',
+  starts_on  date not null,
+  ends_on    date not null,
+  capacity   integer not null check (capacity > 0),
+  image_url  text, -- URL pública en el bucket event-images
+  created_at timestamptz not null default now(),
+  check (ends_on >= starts_on)
+);
+
+-- Puertas de acceso de cada evento.
+create table if not exists public.gates (
+  id       uuid primary key default gen_random_uuid(),
+  event_id uuid not null references public.events (id) on delete cascade,
+  name     text not null,
+  zone     text not null,
+  terminal text,
+  unique (event_id, name)
+);
+
+create table if not exists public.tickets (
+  id          uuid primary key default gen_random_uuid(),
+  code        text not null unique,
+  event_id    uuid not null references public.events (id) on delete cascade,
+  owner_id    uuid references public.profiles (id) on delete set null,
+  holder_name text not null,
+  holder_doc  text not null,
+  pass        pass_type not null default 'General',
+  zone        text not null,
+  gate_id     uuid references public.gates (id) on delete set null,
+  adult       boolean not null default true,
+  status      ticket_status not null default 'Confirmado',
+  qr_hash     text not null,
+  issued_at   timestamptz not null default now()
+);
+
+-- Cada lectura de QR / ingreso manual en una puerta.
+create table if not exists public.access_logs (
+  id         bigint generated always as identity primary key,
+  ticket_id  uuid references public.tickets (id) on delete set null,
+  event_id   uuid not null references public.events (id) on delete cascade,
+  gate_id    uuid references public.gates (id) on delete set null,
+  staff_id   uuid references public.profiles (id) on delete set null,
+  input      text not null,
+  method     text not null check (method in ('qr', 'manual')),
+  result     scan_result not null,
+  scanned_at timestamptz not null default now()
+);
+
+-- Columnas agregadas después de crear las tablas (para bases que ya existían).
+alter table public.events add column if not exists image_url text;
+
+create index if not exists tickets_event_idx   on public.tickets (event_id);
+create index if not exists tickets_owner_idx   on public.tickets (owner_id);
+create index if not exists logs_event_time_idx on public.access_logs (event_id, scanned_at desc);
+create index if not exists logs_ticket_idx     on public.access_logs (ticket_id);
+
+-- Aforo de cada evento (reservados = boletos no cancelados; ingresados = ya validados).
+-- Sin security_invoker a propósito: solo expone conteos agregados (nunca filas de boletos),
+-- así el aforo se puede mostrar aunque RLS oculte los boletos al visitante.
+-- drop + create (y no "create or replace"): replace no cambia las opciones de una vista que ya existe.
+drop view if exists public.event_stats;
+create view public.event_stats with (security_invoker = false) as
+select e.id as event_id,
+       e.capacity,
+       count(t.id) filter (where t.status <> 'Cancelado') as reserved,
+       count(t.id) filter (where t.status = 'Ingresado')  as checked_in
+from public.events e
+left join public.tickets t on t.event_id = e.id
+group by e.id;
+
+grant select on public.event_stats to anon, authenticated;
+
+-- ---------- Perfil automático al registrarse ----------
+-- El rol SIEMPRE es 'user': los metadatos del registro los controla el cliente.
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, full_name)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------- Seguridad (RLS) ----------
+-- Rol del usuario en sesión. security definer evita recursión de políticas sobre profiles.
+create or replace function public.app_role() returns user_role
+language sql stable security definer set search_path = public as $$
+  select role from public.profiles where id = auth.uid()
+$$;
+
+alter table public.profiles    enable row level security;
+alter table public.events      enable row level security;
+alter table public.gates       enable row level security;
+alter table public.tickets     enable row level security;
+alter table public.access_logs enable row level security;
+
+drop policy if exists profiles_select on public.profiles;
+drop policy if exists profiles_update on public.profiles;
+drop policy if exists events_select  on public.events;
+drop policy if exists events_admin   on public.events;
+drop policy if exists gates_select   on public.gates;
+drop policy if exists gates_admin    on public.gates;
+drop policy if exists tickets_select on public.tickets;
+drop policy if exists tickets_staff_update on public.tickets;
+drop policy if exists tickets_admin  on public.tickets;
+drop policy if exists logs_select    on public.access_logs;
+drop policy if exists logs_insert    on public.access_logs;
+
+-- profiles: cada quien ve el suyo; staff/admin ven todos. Nadie puede cambiarse el rol.
+create policy profiles_select on public.profiles for select
+  using (id = auth.uid() or app_role() in ('staff', 'admin'));
+create policy profiles_update on public.profiles for update
+  using (id = auth.uid())
+  with check (id = auth.uid() and role = app_role());
+
+-- events: el catálogo es público; solo admin escribe.
+create policy events_select on public.events for select using (true);
+create policy events_admin  on public.events for all
+  using (app_role() = 'admin') with check (app_role() = 'admin');
+
+create policy gates_select on public.gates for select to authenticated using (true);
+create policy gates_admin  on public.gates for all
+  using (app_role() = 'admin') with check (app_role() = 'admin');
+
+-- tickets: el dueño ve los suyos; staff/admin ven todos; staff puede actualizar el estado.
+create policy tickets_select on public.tickets for select
+  using (owner_id = auth.uid() or app_role() in ('staff', 'admin'));
+create policy tickets_staff_update on public.tickets for update
+  using (app_role() in ('staff', 'admin')) with check (app_role() in ('staff', 'admin'));
+create policy tickets_admin on public.tickets for all
+  using (app_role() = 'admin') with check (app_role() = 'admin');
+
+-- access_logs: solo staff/admin; el staff solo registra a su nombre.
+create policy logs_select on public.access_logs for select
+  using (app_role() in ('staff', 'admin'));
+create policy logs_insert on public.access_logs for insert
+  with check (app_role() in ('staff', 'admin') and staff_id = auth.uid());
+
+-- ---------- Storage: imágenes de eventos ----------
+-- Bucket público: cualquiera puede VER las imágenes por su URL (el catálogo es público),
+-- pero solo un admin puede subir, reemplazar o borrar archivos.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('event-images', 'event-images', true, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists event_images_select on storage.objects;
+drop policy if exists event_images_insert on storage.objects;
+drop policy if exists event_images_update on storage.objects;
+drop policy if exists event_images_delete on storage.objects;
+
+-- Listar/borrar desde la API necesita SELECT; la URL pública no pasa por RLS.
+create policy event_images_select on storage.objects for select to authenticated
+  using (bucket_id = 'event-images' and public.app_role() = 'admin');
+create policy event_images_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'event-images' and public.app_role() = 'admin');
+create policy event_images_update on storage.objects for update to authenticated
+  using (bucket_id = 'event-images' and public.app_role() = 'admin')
+  with check (bucket_id = 'event-images' and public.app_role() = 'admin');
+create policy event_images_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'event-images' and public.app_role() = 'admin');

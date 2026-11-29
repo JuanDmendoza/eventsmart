@@ -1,10 +1,16 @@
 import { FlowLegend, FlowLineChart } from "./_components/charts";
-import { Badge, Button, Card, CardTitle, Kpi, Pagination, PageHeader, Progress, TableShell, fmt, pct } from "./_components/ui";
-import { capacity, hourlyFlow, recentCheckins } from "./_data";
+import { formatDayLong, getDashboard, getSelectedEvent } from "@/lib/services/admin";
+import { Badge, Button, Card, CardTitle, EmptyState, Kpi, Pagination, PageHeader, Progress, TableShell, fmt, pct } from "./_components/ui";
 
-export default function AdminDashboard() {
-  const pending = capacity.max - capacity.checkedIn;
+export default async function AdminDashboard() {
+  const event = await getSelectedEvent();
+  if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
+
+  const { capacity, alerts, flow, flowDay, recent, totalCheckins } = await getDashboard(event);
+  // Pendientes = boletos vendidos (no cancelados) que todavía no ingresan.
+  const pending = Math.max(0, capacity.reserved - capacity.checkedIn);
   const inPct = pct(capacity.checkedIn, capacity.max);
+  const pendingPct = pct(pending, capacity.reserved);
 
   return (
     <>
@@ -30,32 +36,48 @@ export default function AdminDashboard() {
           value={fmt(pending)}
           unit="asistentes pendientes"
         >
-          <Progress value={100 - inPct} color="bg-slate-500" />
+          <Progress value={pendingPct} color="bg-slate-500" />
           <div className="flex justify-between text-[11.5px] font-semibold text-muted">
-            <span>{Math.round((100 - inPct) * 10) / 10}% pendiente de check-in</span>
-            <span className="font-bold text-emerald-600">↗ Flujo constante</span>
+            <span>{pendingPct}% de {fmt(capacity.reserved)} boletos vendidos</span>
           </div>
         </Kpi>
 
         <Kpi
           label="ALERTAS DE FRAUDE"
           badge={<span className="flex size-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg></span>}
-          value={String(capacity.fraud)}
-          unit="intentos de duplicidad"
+          value={String(alerts)}
+          valueClass={alerts > 0 ? "text-rose-500" : "text-ink"}
+          unit="reingresos o códigos inválidos"
         >
-          <Badge tone="green" dot>
-            100% de entradas válidas SHA-256
-          </Badge>
+          {alerts === 0 ? (
+            <Badge tone="green" dot>
+              100% de entradas válidas
+            </Badge>
+          ) : (
+            <Badge tone="amber" dot>
+              {pct(alerts, alerts + totalCheckins)}% de los escaneos rechazados
+            </Badge>
+          )}
         </Kpi>
       </div>
 
       <Card className="mb-5">
         <CardTitle
           title="Curva de Flujo de Ingresos por Hora"
-          subtitle="Distribución de asistentes ingresados por hora (16:00 a 22:00 hrs)"
-          right={<FlowLegend />}
+          subtitle={
+            flow.length > 0
+              ? `Asistentes ingresados por hora · ${formatDayLong(flowDay!)} (${flow[0].label} a ${flow[flow.length - 1].label} hrs)`
+              : "Asistentes ingresados por hora"
+          }
+          right={flow.length > 1 ? <FlowLegend /> : undefined}
         />
-        <FlowLineChart data={hourlyFlow} />
+        {flow.length > 1 ? (
+          <FlowLineChart data={flow} />
+        ) : (
+          <EmptyState>
+            {flow.length === 1 ? `Todos los ingresos ocurrieron entre las ${flow[0].label} y la hora siguiente (${flow[0].value}).` : "Este evento aún no registra ingresos."}
+          </EmptyState>
+        )}
       </Card>
 
       <Card>
@@ -80,13 +102,11 @@ export default function AdminDashboard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {recentCheckins.map((c) => (
-                <tr key={c.dni}>
+              {recent.map((c) => (
+                <tr key={c.id}>
                   <td className="py-3">
                     <p className="font-bold text-ink">{c.name}</p>
-                    <p className="text-[11px] text-faint">
-                      DNI: {c.dni} • {c.email}
-                    </p>
+                    <p className="text-[11px] text-faint">Documento: {c.doc}</p>
                   </td>
                   <td>
                     <p className="font-bold text-ink">{c.gate}</p>
@@ -100,13 +120,20 @@ export default function AdminDashboard() {
                   </td>
                 </tr>
               ))}
+              {recent.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="py-10 text-center text-muted">
+                    Todavía no hay check-ins registrados para este evento.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </TableShell>
         <Pagination
           summary={
             <>
-              Mostrando <strong className="text-ink">1 - 4</strong> de <strong className="text-ink">{fmt(capacity.checkedIn)}</strong> ingresos totales
+              Mostrando los <strong className="text-ink">{recent.length}</strong> más recientes de <strong className="text-ink">{fmt(totalCheckins)}</strong> ingresos registrados
             </>
           }
         />

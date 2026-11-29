@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { admin, currentEvent } from "../_data";
+import { useTransition } from "react";
+import { logout } from "@/app/(auth)/actions";
+import type { EventStatus } from "@/lib/types";
+import { selectEvent } from "../actions";
+
+export type NavUser = { name: string; initials: string };
+export type NavEvent = { slug: string; name: string; status: EventStatus };
 
 /* =========================================================
    Sidebar + barra superior del panel admin.
@@ -57,8 +63,8 @@ const items = [
   },
 ];
 
-const isActive = (pathname: string, href: string) =>
-  href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
+const isActive = (pathname: string | null, href: string) =>
+  pathname !== null && (href === "/admin" ? pathname === "/admin" : pathname.startsWith(href));
 
 function Icon({ children }: { children: React.ReactNode }) {
   return (
@@ -76,9 +82,16 @@ function LivePill() {
   );
 }
 
-export function AdminSidebar() {
-  const pathname = usePathname();
+export function AdminSidebar({ user }: { user?: NavUser }) {
+  return <SidebarView pathname={usePathname()} user={user} />;
+}
 
+/** Versión sin hooks para el fallback del layout (la ruta aún no se conoce al prerenderizar). */
+export function AdminSidebarFallback() {
+  return <SidebarView pathname={null} />;
+}
+
+function SidebarView({ pathname, user }: { pathname: string | null; user?: NavUser }) {
   return (
     <aside className="sticky top-0 flex h-screen w-[230px] shrink-0 flex-col border-r border-slate-200 bg-white max-lg:hidden">
       <div className="border-b border-dashed border-slate-200 px-5 pb-4 pt-6">
@@ -123,32 +136,27 @@ export function AdminSidebar() {
       </nav>
 
       <div className="space-y-2.5 border-t border-dashed border-slate-200 p-3">
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-          <div className="flex items-center justify-between text-[11px] font-bold text-ink">
-            <span className="flex items-center gap-1.5">
-              <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" />
-              Gateway Nominal
-            </span>
-            <span className="rounded border border-slate-200 bg-white px-1.5 font-mono text-[10px] text-muted">12ms</span>
-          </div>
-          <p className="mt-0.5 text-[10px] text-faint">Puertas sincronizadas</p>
-        </div>
-
         <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2.5">
           <div className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-full bg-brand text-[11px] font-extrabold text-white">
-              {admin.initials}
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-extrabold text-white">
+              {user?.initials}
             </span>
-            <span className="leading-tight">
-              <span className="block text-[12.5px] font-bold text-ink">{admin.name}</span>
-              <span className="block text-[10.5px] text-muted">{admin.role}</span>
+            <span className="min-w-0 leading-tight">
+              {user ? (
+                <span className="block truncate text-[12.5px] font-bold text-ink">{user.name}</span>
+              ) : (
+                <span className="block h-3 w-24 animate-pulse rounded bg-slate-100" />
+              )}
+              <span className="block text-[10.5px] text-muted">Administrador</span>
             </span>
           </div>
-          <Link href="/" title="Cerrar sesión" className="text-faint transition-colors hover:text-ink">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-            </svg>
-          </Link>
+          <form action={logout}>
+            <button type="submit" title="Cerrar sesión" className="cursor-pointer text-faint transition-colors hover:text-ink">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+              </svg>
+            </button>
+          </form>
         </div>
       </div>
     </aside>
@@ -170,8 +178,47 @@ export function GateControlButton() {
   );
 }
 
-export function AdminTopBar() {
-  const pathname = usePathname();
+/** Selector del festival que se está viendo; se guarda en una cookie (ver app/admin/actions.ts). */
+function EventPicker({ events, selected }: { events?: NavEvent[]; selected?: string }) {
+  const [pending, startTransition] = useTransition();
+
+  if (!events) return <span className="h-9 w-56 animate-pulse rounded-lg bg-slate-100" />;
+  if (events.length === 0) return <span className="text-[12.5px] font-semibold text-muted">Sin eventos registrados</span>;
+
+  return (
+    <label className="relative flex items-center" title="Seleccionar festival">
+      <svg className="pointer-events-none absolute left-3 text-ink" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
+        <polyline points="6 9 12 15 18 9" />
+      </svg>
+      <select
+        value={selected ?? events[0].slug}
+        disabled={pending}
+        onChange={(e) => {
+          const slug = e.target.value;
+          startTransition(() => selectEvent(slug));
+        }}
+        className="cursor-pointer disabled:cursor-wait disabled:opacity-60 appearance-none rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-3 text-[12.5px] font-bold text-ink outline-none transition-colors hover:border-slate-300 focus:border-brand"
+      >
+        {events.map((e) => (
+          <option key={e.slug} value={e.slug}>
+            {e.name}
+            {e.status === "live" ? " (En Vivo)" : e.status === "done" ? " (Finalizado)" : ""}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function AdminTopBar({ events, selected }: { events?: NavEvent[]; selected?: string }) {
+  return <TopBarView pathname={usePathname()} events={events} selected={selected} />;
+}
+
+export function AdminTopBarFallback() {
+  return <TopBarView pathname={null} />;
+}
+
+function TopBarView({ pathname, events, selected }: { pathname: string | null; events?: NavEvent[]; selected?: string }) {
   const current = items.find((i) => isActive(pathname, i.href)) ?? items[0];
   const isEvents = current.href === "/admin/eventos";
   const showGate = current.href === "/admin/accesos" || current.href === "/admin/reportes";
@@ -179,19 +226,7 @@ export function AdminTopBar() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
       <div className="flex h-16 items-center gap-5 px-6 max-sm:px-4">
-        {!isEvents && (
-          <button
-            type="button"
-            className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12.5px] font-bold text-ink transition-colors hover:border-slate-300"
-            title="Seleccionar festival activo"
-          >
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-            {currentEvent.name}
-            {currentEvent.live && <span className="text-muted max-sm:hidden">(En Vivo)</span>}
-          </button>
-        )}
+        {!isEvents && <EventPicker events={events} selected={selected} />}
 
         {current.href !== "/admin" && (
           <p className="text-[12px] max-md:hidden">
@@ -202,22 +237,6 @@ export function AdminTopBar() {
         )}
 
         <div className="ml-auto flex items-center gap-4">
-          {isEvents && (
-            <>
-              <span className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-[12px] font-bold text-ink max-sm:hidden">
-                <span className="size-2 rounded-sm bg-brand" /> Producciones Live LATAM
-              </span>
-              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-muted max-md:hidden">
-                <span className="size-1.5 rounded-full bg-emerald-500" /> Servidores Conectados
-              </span>
-              <button type="button" className="relative cursor-pointer text-muted hover:text-ink" title="Notificaciones">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0" />
-                </svg>
-                <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-rose-500 ring-2 ring-white" />
-              </button>
-            </>
-          )}
           {showGate && <GateControlButton />}
         </div>
       </div>

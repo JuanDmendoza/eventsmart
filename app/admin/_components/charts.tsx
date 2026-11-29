@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { FlowPoint } from "../_data";
+import type { FlowPoint } from "@/lib/services/admin";
 
 /* =========================================================
    Gráficas del panel admin (SVG/HTML puro, sin librerías).
@@ -10,8 +10,15 @@ import type { FlowPoint } from "../_data";
 const W = 900;
 const H = 250;
 const PAD = { left: 56, right: 24, top: 34, bottom: 34 };
-const Y_MAX = 500;
-const Y_TICKS = [0, 125, 250, 375, 500];
+
+/** Tope "redondo" del eje Y (1, 2, 2.5 o 5 × 10^n) para que las 4 divisiones queden limpias. */
+function niceMax(v: number) {
+  const raw = v / 4;
+  if (raw <= 1) return 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((s) => s * mag >= raw) ?? 10) * mag;
+  return 4 * step;
+}
 
 const minutes = (label: string) => {
   const [h, m] = label.split(":").map(Number);
@@ -53,10 +60,12 @@ export function FlowLineChart({ data }: { data: FlowPoint[] }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
 
+  const yMax = niceMax(Math.max(...data.map((d) => Math.max(d.value, d.trend))));
+  const yTicks = [0, 1, 2, 3, 4].map((i) => (yMax / 4) * i);
   const t0 = minutes(data[0].label);
   const t1 = minutes(data[data.length - 1].label);
   const x = (label: string) => PAD.left + ((minutes(label) - t0) / (t1 - t0)) * (W - PAD.left - PAD.right);
-  const y = (v: number) => H - PAD.bottom - (v / Y_MAX) * (H - PAD.top - PAD.bottom);
+  const y = (v: number) => H - PAD.bottom - (v / yMax) * (H - PAD.top - PAD.bottom);
 
   const real = data.map((d) => ({ x: x(d.label), y: y(d.value) }));
   const trend = data.map((d) => ({ x: x(d.label), y: y(d.trend) }));
@@ -86,7 +95,7 @@ export function FlowLineChart({ data }: { data: FlowPoint[] }) {
         onPointerMove={onMove}
         onPointerLeave={() => setHover(null)}
         role="img"
-        aria-label="Ingresos por hora: pico de 420 personas por hora a las 19:30"
+        aria-label={`Ingresos por hora: pico de ${data[peak].value} personas a las ${data[peak].label}`}
       >
         <defs>
           <linearGradient id="flowArea" x1="0" y1="0" x2="0" y2="1">
@@ -95,7 +104,7 @@ export function FlowLineChart({ data }: { data: FlowPoint[] }) {
           </linearGradient>
         </defs>
 
-        {Y_TICKS.map((v) => (
+        {yTicks.map((v) => (
           <g key={v}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} stroke={v === 0 ? "#E2E8F0" : "#F1F5F9"} strokeDasharray={v === 0 ? undefined : "4 4"} />
             <text x={PAD.left - 10} y={y(v) + 3.5} fontSize="10" fill="#94A3B8" textAnchor="end">
@@ -158,7 +167,7 @@ export function FlowLineChart({ data }: { data: FlowPoint[] }) {
             <span className="size-2 rounded-full bg-brand" /> Ingresos reales: <strong>{active.value} p/h</strong>
           </p>
           <p className="flex items-center gap-1.5 whitespace-nowrap text-white/70">
-            <span className="h-0.5 w-2.5 bg-slate-300" /> Tendencia normal: {active.trend} p/h
+            <span className="h-0.5 w-2.5 bg-slate-300" /> Promedio móvil: {active.trend} p/h
           </p>
         </div>
       )}
@@ -173,7 +182,7 @@ export function FlowLegend() {
         <span className="size-2 rounded-full bg-brand" /> Ingresos reales
       </span>
       <span className="flex items-center gap-1.5">
-        <span className="w-4 border-t-2 border-dashed border-slate-300" /> Tendencia normal
+        <span className="w-4 border-t-2 border-dashed border-slate-300" /> Promedio móvil (3 h)
       </span>
     </div>
   );
@@ -182,10 +191,14 @@ export function FlowLegend() {
 /** Histograma por hora; el pico se marca en ámbar ("zona crítica"). */
 export function HourlyBars({ data }: { data: { label: string; value: number }[] }) {
   const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(...data.map((d) => d.value));
+  const max = Math.max(1, ...data.map((d) => d.value));
   const peak = data.findIndex((d) => d.value === max);
 
-  const shade = (v: number) => (v >= 260 ? "bg-blue-500" : v >= 200 ? "bg-blue-400" : v >= 130 ? "bg-blue-300" : "bg-blue-200");
+  // Tono relativo al pico, así funciona igual con 10 o con 1.000 escaneos por hora.
+  const shade = (v: number) => {
+    const r = v / max;
+    return r >= 0.75 ? "bg-blue-500" : r >= 0.55 ? "bg-blue-400" : r >= 0.35 ? "bg-blue-300" : "bg-blue-200";
+  };
 
   return (
     <div className="flex h-[190px] items-end justify-around gap-3 border-b border-slate-200 px-2">

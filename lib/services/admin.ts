@@ -1,0 +1,404 @@
+import "server-only";
+
+import { cookies } from "next/headers";
+import { cache } from "react";
+import { requireRole } from "@/lib/auth";
+import { SELECTED_EVENT_COOKIE } from "@/lib/services/admin-constants";
+import { createClient } from "@/lib/supabase/server";
+import type { AccessType, Attendee, AttendeeStatus, EventStatus, PassType, ValidationStatus } from "@/lib/types";
+
+/* =========================================================
+   Datos del panel de administración (Supabase).
+   Todas las funciones exigen rol admin; RLS lo vuelve a comprobar en la base.
+   ========================================================= */
+
+/** Zona horaria en la que se muestran y agrupan las horas de ingreso. */
+const TZ = "America/Bogota";
+
+/** Tope de filas de accesos que se traen para agregar en el servidor. */
+const LOG_LIMIT = 5000;
+
+// ---------- Utilidades de fecha ----------
+
+const partsFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Fecha y hora local (TZ) de un timestamp ISO. */
+function localParts(iso: string) {
+  const p = Object.fromEntries(partsFmt.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), time: `${p.hour}:${p.minute}:${p.second}` };
+}
+
+const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+const MONTHS_LONG = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+/** "24 Oct 2026, 14:15" */
+function formatIssued(iso: string) {
+  const { day, time } = localParts(iso);
+  const [y, m, d] = day.split("-").map(Number);
+  return `${String(d).padStart(2, "0")} ${MONTHS[m - 1]} ${y}, ${time.slice(0, 5)}`;
+}
+
+/** "24 Octubre 2026" */
+export function formatDayLong(day: string) {
+  const [y, m, d] = day.split("-").map(Number);
+  return `${d} ${MONTHS_LONG[m - 1]} ${y}`;
+}
+
+const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+// ---------- Evento seleccionado ----------
+
+export type AdminEvent = {
+  id: string;
+  slug: string;
+  name: string;
+  status: EventStatus;
+  capacity: number;
+};
+
+/** Eventos para el selector del panel: en curso primero, luego próximos, al final los finalizados. */
+export const getEventOptions = cache(async (): Promise<AdminEvent[]> => {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("events").select("id, slug, name, status, capacity").order("starts_on");
+  if (error) throw new Error(`No se pudieron cargar los eventos: ${error.message}`);
+
+  const rank: Record<EventStatus, number> = { live: 0, selling: 1, upcoming: 2, done: 3 };
+  return (data as AdminEvent[]).sort((a, b) => rank[a.status] - rank[b.status]);
+});
+
+/** Evento elegido en el selector (cookie), o el más relevante (en curso → en venta → próximo → finalizado). */
+export const getSelectedEvent = cache(async (): Promise<AdminEvent | null> => {
+  const [events, store] = await Promise.all([getEventOptions(), cookies()]);
+  const slug = store.get(SELECTED_EVENT_COOKIE)?.value;
+  return events.find((e) => e.slug === slug) ?? events[0] ?? null;
+});
+
+// ---------- Aforo ----------
+
+export type EventCapacity = { max: number; reserved: number; checkedIn: number };
+
+export async function getEventCapacity(event: AdminEvent): Promise<EventCapacity> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("event_stats").select("reserved, checked_in").eq("event_id", event.id).maybeSingle();
+  if (error) throw new Error(`No se pudo cargar el aforo: ${error.message}`);
+  return { max: event.capacity, reserved: Number(data?.reserved ?? 0), checkedIn: Number(data?.checked_in ?? 0) };
+}
+
+// ---------- Registro de accesos ----------
+
+type LogRow = {
+  id: number;
+  input: string;
+  method: "qr" | "manual";
+  result: ValidationStatus;
+  scanned_at: string;
+  gate_id: string | null;
+  ticket: { code: string; holder_name: string; holder_doc: string; qr_hash: string } | null;
+  gate: { name: string; zone: string; terminal: string | null } | null;
+  staff: { full_name: string } | null;
+};
+
+export type AccessLog = {
+  id: number;
+  result: ValidationStatus;
+  method: "qr" | "manual";
+  input: string;
+  at: string; // ISO
+  day: string; // YYYY-MM-DD local
+  hour: number;
+  time: string; // HH:MM:SS local
+  gateId: string | null;
+  gateName: string;
+  gateZone: string;
+  terminal: string | null;
+  operator: string;
+  ticketCode: string | null;
+  holder: string | null;
+  doc: string | null;
+  qrShort: string | null;
+};
+
+/** Accesos del evento, del más reciente al más antiguo. */
+const getAccessLogs = cache(async (eventId: string): Promise<AccessLog[]> => {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("access_logs")
+    .select(
+      "id, input, method, result, scanned_at, gate_id, ticket:tickets(code, holder_name, holder_doc, qr_hash), gate:gates(name, zone, terminal), staff:profiles(full_name)",
+    )
+    .eq("event_id", eventId)
+    .order("scanned_at", { ascending: false })
+    .limit(LOG_LIMIT);
+  if (error) throw new Error(`No se pudo cargar el registro de accesos: ${error.message}`);
+
+  return (data as unknown as LogRow[]).map((r) => {
+    const local = localParts(r.scanned_at);
+    return {
+      id: r.id,
+      result: r.result,
+      method: r.method,
+      input: r.input,
+      at: r.scanned_at,
+      ...local,
+      gateId: r.gate_id,
+      gateName: r.gate?.name ?? "Puerta sin asignar",
+      gateZone: r.gate?.zone ?? "",
+      terminal: r.gate?.terminal ?? null,
+      operator: r.staff?.full_name ?? "Operador desconocido",
+      ticketCode: r.ticket?.code ?? null,
+      holder: r.ticket?.holder_name ?? null,
+      doc: r.ticket?.holder_doc ?? null,
+      qrShort: r.ticket ? r.ticket.qr_hash.slice(0, 4).toUpperCase() : null,
+    };
+  });
+});
+
+/** Ingresos válidos por hora de un día, rellenando las horas vacías entre la primera y la última. */
+function hourlyCounts(logs: AccessLog[], day: string) {
+  const valid = logs.filter((l) => l.result === "valid" && l.day === day);
+  if (valid.length === 0) return [];
+  const byHour = new Map<number, number>();
+  for (const l of valid) byHour.set(l.hour, (byHour.get(l.hour) ?? 0) + 1);
+  const hours = [...byHour.keys()];
+  const out: { hour: number; label: string; value: number }[] = [];
+  for (let h = Math.min(...hours); h <= Math.max(...hours); h++) out.push({ hour: h, label: hh(h), value: byHour.get(h) ?? 0 });
+  return out;
+}
+
+/** Días (más reciente primero) en los que hubo ingresos válidos. */
+function daysWithEntries(logs: AccessLog[]) {
+  return [...new Set(logs.filter((l) => l.result === "valid").map((l) => l.day))].sort().reverse();
+}
+
+// ---------- Dashboard ----------
+
+export type FlowPoint = { label: string; value: number; trend: number };
+
+export type RecentCheckin = { id: number; name: string; doc: string; gate: string; operator: string; time: string };
+
+export async function getDashboard(event: AdminEvent) {
+  const [capacity, logs] = await Promise.all([getEventCapacity(event), getAccessLogs(event.id)]);
+
+  const day = daysWithEntries(logs)[0] ?? null;
+  const counts = day ? hourlyCounts(logs, day) : [];
+  // "Tendencia" = promedio móvil de 3 horas, para suavizar picos sueltos.
+  const flow: FlowPoint[] = counts.map((c, i) => {
+    const win = counts.slice(Math.max(0, i - 1), i + 2);
+    return { label: c.label, value: c.value, trend: Math.round(win.reduce((s, w) => s + w.value, 0) / win.length) };
+  });
+
+  const valid = logs.filter((l) => l.result === "valid");
+  const recent: RecentCheckin[] = valid.slice(0, 8).map((l) => ({
+    id: l.id,
+    name: l.holder ?? l.input,
+    doc: l.doc ?? "—",
+    gate: l.gateZone ? `${l.gateName} • ${l.gateZone}` : l.gateName,
+    operator: l.operator,
+    time: l.time,
+  }));
+
+  return {
+    capacity,
+    alerts: logs.filter((l) => l.result !== "valid").length,
+    flow,
+    flowDay: day,
+    recent,
+    totalCheckins: valid.length,
+  };
+}
+
+// ---------- Asistentes ----------
+
+const accessOf: Record<PassType, AccessType> = {
+  General: "General",
+  "VIP Lounge": "VIP",
+  "VIP Gold": "VIP",
+  "Fast-Track / Palco": "Fast-Track / Palco",
+};
+
+type TicketRow = {
+  code: string;
+  qr_hash: string;
+  holder_name: string;
+  holder_doc: string;
+  pass: PassType;
+  status: AttendeeStatus;
+  issued_at: string;
+};
+
+export async function getAttendees(event: AdminEvent) {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const [tickets, capacity] = await Promise.all([
+    supabase
+      .from("tickets")
+      .select("code, qr_hash, holder_name, holder_doc, pass, status, issued_at")
+      .eq("event_id", event.id)
+      .order("issued_at", { ascending: false })
+      .limit(LOG_LIMIT),
+    getEventCapacity(event),
+  ]);
+  if (tickets.error) throw new Error(`No se pudieron cargar los asistentes: ${tickets.error.message}`);
+
+  const rows = tickets.data as TicketRow[];
+  const attendees: Attendee[] = rows.map((t) => ({
+    code: t.code,
+    hash: `SHA-256 #${t.qr_hash.slice(0, 4).toUpperCase()}`,
+    name: t.holder_name,
+    doc: t.holder_doc,
+    access: accessOf[t.pass],
+    issued: formatIssued(t.issued_at),
+    status: t.status,
+  }));
+
+  const count = (s: AttendeeStatus) => rows.filter((t) => t.status === s).length;
+  const totals = { all: rows.length, pending: count("Confirmado"), checkedIn: count("Ingresado"), cancelled: count("Cancelado") };
+
+  return { attendees, totals, capacity };
+}
+
+// ---------- Accesos en vivo ----------
+
+export type GateStatus = {
+  id: string;
+  name: string;
+  zone: string;
+  terminal: string | null;
+  operator: string | null;
+  scans: number;
+  rejected: number;
+  share: number; // % de los ingresos válidos del evento
+  lastScan: string | null; // HH:MM:SS
+};
+
+export type Validation =
+  | { kind: "ok"; id: number; name: string; gate: string; qr: string; terminal: string; time: string }
+  | { kind: "alert"; id: number; title: string; gate: string; ticket: string; detail: string; time: string };
+
+export async function getLiveAccess(event: AdminEvent) {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const [gatesRes, capacity, logs] = await Promise.all([
+    supabase.from("gates").select("id, name, zone, terminal").eq("event_id", event.id).order("name"),
+    getEventCapacity(event),
+    getAccessLogs(event.id),
+  ]);
+  if (gatesRes.error) throw new Error(`No se pudieron cargar las puertas: ${gatesRes.error.message}`);
+
+  const validTotal = logs.filter((l) => l.result === "valid").length;
+
+  const gates: GateStatus[] = (gatesRes.data as { id: string; name: string; zone: string; terminal: string | null }[]).map((g) => {
+    const mine = logs.filter((l) => l.gateId === g.id);
+    const scans = mine.filter((l) => l.result === "valid").length;
+    return {
+      ...g,
+      operator: mine[0]?.operator ?? null,
+      scans,
+      rejected: mine.length - scans,
+      share: validTotal ? Math.round((scans / validTotal) * 100) : 0,
+      lastScan: mine[0]?.time ?? null,
+    };
+  });
+
+  // Primer ingreso válido de cada boleto, para explicar los reingresos.
+  const firstEntry = new Map<string, AccessLog>();
+  for (const l of logs) if (l.result === "valid" && l.ticketCode) firstEntry.set(l.ticketCode, l); // logs van desc: queda el más antiguo
+
+  const validations: Validation[] = logs.slice(0, 50).map((l) => {
+    const gate = l.gateZone ? `${l.gateName} - ${l.gateZone}` : l.gateName;
+    if (l.result === "valid") {
+      return {
+        kind: "ok",
+        id: l.id,
+        name: l.holder ?? l.input,
+        gate,
+        qr: l.method === "manual" ? "Ingreso manual" : `QR SHA-256 #${l.qrShort ?? "----"}`,
+        terminal: l.terminal ? `Terminal ${l.terminal.replace("#", "")}` : l.operator,
+        time: l.time,
+      };
+    }
+    if (l.result === "used") {
+      const first = l.ticketCode ? firstEntry.get(l.ticketCode) : undefined;
+      return {
+        kind: "alert",
+        id: l.id,
+        title: "Intento de reingreso (Boleto ya utilizado)",
+        gate: l.gateName,
+        ticket: `Boleto #${l.ticketCode ?? l.input}`,
+        detail: first ? `Primer ingreso: ${first.time.slice(0, 5)} hrs en ${first.gateName}` : "Boleto ya registrado como ingresado",
+        time: l.time,
+      };
+    }
+    return {
+      kind: "alert",
+      id: l.id,
+      title: "Código inválido (no existe en el sistema)",
+      gate: l.gateName,
+      ticket: `Entrada "${l.input}"`,
+      detail: `${l.method === "manual" ? "Digitado" : "Escaneado"} por ${l.operator}`,
+      time: l.time,
+    };
+  });
+
+  return {
+    capacity,
+    gates,
+    validations,
+    counts: { all: logs.length, ok: validTotal, alert: logs.length - validTotal },
+  };
+}
+
+// ---------- Reportes ----------
+
+export type AuditRow = { range: string; perGate: number[]; cumulative: number; cumulativePct: number; perMin: number };
+
+export async function getReport(event: AdminEvent, requestedDay?: string) {
+  const [capacity, logs, gatesRes] = await Promise.all([
+    getEventCapacity(event),
+    getAccessLogs(event.id),
+    createClient().then((s) => s.from("gates").select("id, name").eq("event_id", event.id).order("name")),
+  ]);
+  if (gatesRes.error) throw new Error(`No se pudieron cargar las puertas: ${gatesRes.error.message}`);
+  const gates = gatesRes.data as { id: string; name: string }[];
+
+  const days = daysWithEntries(logs);
+  const day = days.find((d) => d === requestedDay) ?? days[0] ?? null;
+  const hourly = day ? hourlyCounts(logs, day) : [];
+  const peak = hourly.reduce<(typeof hourly)[number] | null>((best, h) => (!best || h.value > best.value ? h : best), null);
+
+  // Acumulado: ingresos válidos de días anteriores + los de este día hora a hora.
+  const valid = logs.filter((l) => l.result === "valid");
+  let cumulative = day ? valid.filter((l) => l.day < day).length : 0;
+  const audit: AuditRow[] = hourly.map((h) => {
+    const inHour = valid.filter((l) => l.day === day && l.hour === h.hour);
+    cumulative += inHour.length;
+    return {
+      range: `${hh(h.hour)} - ${hh(h.hour + 1)}`,
+      perGate: gates.map((g) => inHour.filter((l) => l.gateId === g.id).length),
+      cumulative,
+      cumulativePct: capacity.reserved ? Math.round((cumulative / capacity.reserved) * 1000) / 10 : 0,
+      perMin: Math.round((inHour.length / 60) * 10) / 10,
+    };
+  });
+
+  return {
+    capacity,
+    days,
+    day,
+    hourly: hourly.map(({ label, value }) => ({ label, value })),
+    peak: peak ? { range: `${hh(peak.hour)} – ${hh(peak.hour + 1)}`, value: peak.value } : null,
+    gates: gates.map((g) => g.name),
+    audit,
+  };
+}

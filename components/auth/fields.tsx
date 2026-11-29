@@ -101,13 +101,29 @@ export function Divider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function SubmitButton({ children }: { children: React.ReactNode }) {
+export function SubmitButton({ children, pending = false }: { children: React.ReactNode; pending?: boolean }) {
   return (
     <button
       type="submit"
-      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand py-3 text-[13.5px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] transition-all hover:-translate-y-px hover:bg-brand-dark"
+      disabled={pending}
+      className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand py-3 text-[13.5px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.45)] transition-all hover:-translate-y-px hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70 disabled:hover:translate-y-0"
     >
-      {children}
+      {pending ? "Procesando…" : children}
     </button>
+  );
+}
+
+/** Mensaje de error o aviso devuelto por una server action. */
+export function FormMessage({ state }: { state?: { error?: string; info?: string } }) {
+  if (!state?.error && !state?.info) return null;
+  return (
+    <p
+      role={state.error ? "alert" : "status"}
+      className={`rounded-lg border px-3 py-2 text-[12px] font-semibold ${
+        state.error ? "border-rose-200 bg-rose-50 text-rose-600" : "border-emerald-200 bg-emerald-50 text-emerald-700"
+      }`}
+    >
+      {state.error ?? state.info}
+    </p>
   );
 }

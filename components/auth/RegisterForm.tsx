@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import { register } from "@/app/(auth)/actions";
 import { AuthTitle } from "./AuthShell";
-import { Divider, Field, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
+import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
 
 function strength(pw: string) {
   if (!pw) return 0;
@@ -25,7 +25,7 @@ const levels = [
 ];
 
 export default function RegisterForm() {
-  const router = useRouter();
+  const [state, action, pending] = useActionState(register, undefined);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const score = strength(password);
@@ -39,18 +39,21 @@ export default function RegisterForm() {
       <GoogleButton />
       <Divider>O regístrate con tu correo</Divider>
 
-      {/* TODO: conectar con el registro real */}
-      <form className="space-y-3.5" onSubmit={(e) => {
-          e.preventDefault();
-          if (password !== confirm) return;
-          router.push("/mis-boletos");
-        }}>
-        <Field id="name" label="Nombre completo" icon={icons.user} placeholder="Ej. Sofía Velázquez" autoComplete="name" required />
-        <Field id="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />
+      <form
+        className="space-y-3.5"
+        action={action}
+        onSubmit={(e) => {
+          if (password !== confirm) e.preventDefault();
+        }}
+      >
+        <FormMessage state={state} />
+        <Field id="name" name="name" label="Nombre completo" icon={icons.user} placeholder="Ej. Sofía Velázquez" autoComplete="name" required />
+        <Field id="email" name="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />
 
         <div>
           <PasswordField
             id="password"
+            name="password"
             label={
               <>
                 Contraseña
@@ -76,6 +79,7 @@ export default function RegisterForm() {
 
         <PasswordField
           id="confirm"
+          name="confirm"
           label={
             <>
               Confirmar contraseña
@@ -107,7 +111,7 @@ export default function RegisterForm() {
         </label>
 
         <div className="pt-1">
-          <SubmitButton>Crear Cuenta →</SubmitButton>
+          <SubmitButton pending={pending}>Crear Cuenta →</SubmitButton>
         </div>
       </form>
 
