@@ -1,4 +1,4 @@
-import { activeTicket, benefits, client, pastTickets, venueCapacity } from "@/components/tickets/data";
+import { activeTicket, client, pastTickets, venueCapacity } from "@/components/tickets/data";
 import { findTicket, tickets } from "@/app/staff/_lib/tickets";
 import type { Ticket } from "@/lib/types";
 
@@ -7,7 +7,7 @@ import type { Ticket } from "@/lib/types";
  * Actualmente devuelve datos de ejemplo; reemplazar por consultas a Supabase.
  */
 export function getClientTicketView() {
-  return { client, activeTicket, venueCapacity, pastTickets, benefits };
+  return { client, activeTicket, venueCapacity, pastTickets };
 }
 
 export function getStaffTicketCache(): Ticket[] {
