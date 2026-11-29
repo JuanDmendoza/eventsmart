@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Navbar from "@/components/layout/Navbar";
+import { requireRole } from "@/lib/auth";
 import SiteFooter from "@/components/layout/SiteFooter";
 import { CapacityCard, CapacityGlass } from "@/components/tickets/CapacityCard";
 import { activeTicket as t, client } from "@/components/tickets/data";
@@ -11,7 +12,8 @@ export const metadata: Metadata = {
   title: "Mis Boletos · EventSmart",
 };
 
-export default function MisBoletosPage() {
+export default async function MisBoletosPage() {
+  await requireRole("user", "staff", "admin");
   return (
     <>
       <Navbar active="boletos" user={{ name: client.name, initials: client.initials, tickets: 1 }} />

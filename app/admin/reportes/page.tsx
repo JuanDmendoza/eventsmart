@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { requireRole } from "@/lib/auth";
 import { formatDayLong, getReport, getSelectedEvent } from "@/lib/services/admin";
 import { HourlyBars } from "../_components/charts";
 import { Button, Card, EmptyState, PageHeader, TableShell, fmt, pct } from "../_components/ui";
 
 export default async function AdminReportes({ searchParams }: PageProps<"/admin/reportes">) {
+  await requireRole("admin");
   const { dia } = await searchParams;
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;

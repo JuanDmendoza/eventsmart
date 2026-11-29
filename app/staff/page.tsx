@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { requireRole } from "@/lib/auth";
 import StaffApp from "./_components/StaffApp";
 
 export const metadata: Metadata = {
@@ -11,6 +12,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
 };
 
-export default function StaffPage() {
+export default async function StaffPage() {
+  await requireRole("staff", "admin");
   return <StaffApp />;
 }

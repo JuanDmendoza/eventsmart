@@ -1,8 +1,10 @@
+import { requireRole } from "@/lib/auth";
 import { getLiveAccess, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, Card, EmptyState, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
 import ValidationFeed from "./ValidationFeed";
 
 export default async function AdminAccesos() {
+  await requireRole("admin");
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 

@@ -1,8 +1,10 @@
+import { requireRole } from "@/lib/auth";
 import { getAttendees, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, EmptyState, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
 import AttendeesTable from "./AttendeesTable";
 
 export default async function AdminAsistentes() {
+  await requireRole("admin");
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 

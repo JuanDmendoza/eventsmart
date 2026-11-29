@@ -1,8 +1,10 @@
+import { requireRole } from "@/lib/auth";
 import { FlowLegend, FlowLineChart } from "./_components/charts";
 import { formatDayLong, getDashboard, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, Card, CardTitle, EmptyState, Kpi, Pagination, PageHeader, Progress, TableShell, fmt, pct } from "./_components/ui";
 
 export default async function AdminDashboard() {
+  await requireRole("admin");
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 
