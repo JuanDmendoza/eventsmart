@@ -40,18 +40,3 @@ export const pastTickets = [
   { id: "TKT-77310", name: "Indie Sounds Weekend", date: "05 Dic 2024", venue: "Club Hípico Central", zone: "Fast-Track" },
   { id: "TKT-70154", name: "Festival Sunset 2024", date: "24 Oct 2024", venue: "Explanada Arena Norte", zone: "VIP" },
 ];
-
-export const benefits = [
-  {
-    title: "Validación Fast-Track",
-    text: "Acceso prioritario directo sin tiempos de espera. Escaneo contactless en los 12 torniquetes inteligentes de Puerta A.",
-    status: "FILA CERO OPERATIVA",
-    tone: "green" as const,
-  },
-  {
-    title: "Blindaje Criptográfico",
-    text: "Firma asimétrica anti-fraude verificada en cadena por EventSmart Gate Engine. Garantía total contra clonación de entrada.",
-    status: "PROTOCOLO SHA-256 v4",
-    tone: "blue" as const,
-  },
-];

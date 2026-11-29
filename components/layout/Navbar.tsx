@@ -22,7 +22,7 @@ export function BrandLogo({ className = "" }: { className?: string }) {
   );
 }
 
-export type NavSection = "explorar" | "boletos" | "beneficios";
+export type NavSection = "explorar" | "boletos" | "contacto";
 
 export type NavUser = { name: string; initials: string; tickets: number };
 
@@ -31,7 +31,7 @@ type NavbarProps = {
   ready?: boolean;
   search?: string;
   onSearch?: (value: string) => void;
-  active?: NavSection;
+  active?: NavSection | null;
   /** Con usuario: muestra "Mis Boletos" y el avatar en lugar de búsqueda / login. */
   user?: NavUser;
 };
@@ -40,7 +40,7 @@ export default function Navbar({ ready = true, search, onSearch, active = "explo
   const links: { id: NavSection; label: string; href: string; badge?: number }[] = [
     { id: "explorar", label: "Explorar Festivales", href: "/" },
     ...(user ? [{ id: "boletos" as const, label: "Mis Boletos", href: "/mis-boletos", badge: user.tickets }] : []),
-    { id: "beneficios", label: "Beneficios", href: "#beneficios" },
+    { id: "contacto", label: "Contacto", href: "/contacto" },
   ];
 
   const reveal = `transition-all duration-500 ease-smooth ${
@@ -82,6 +82,7 @@ export default function Navbar({ ready = true, search, onSearch, active = "explo
           </div>
         ) : (
           <>
+        {onSearch && (
         <div className={`relative mx-auto flex w-full max-w-[360px] items-center max-[860px]:hidden ${reveal}`}>
           <svg
             className="pointer-events-none absolute left-3.5 text-faint"
@@ -104,6 +105,7 @@ export default function Navbar({ ready = true, search, onSearch, active = "explo
             className="w-full rounded-full border border-transparent bg-slate-100 py-2 pl-9 pr-4 text-[13px] text-ink outline-none transition-all placeholder:text-faint focus:border-brand focus:bg-white focus:ring-3 focus:ring-brand/12"
           />
         </div>
+        )}
 
         <div className={`ml-auto flex shrink-0 items-center gap-1.5 md:gap-3 ${reveal}`}>
           <Link

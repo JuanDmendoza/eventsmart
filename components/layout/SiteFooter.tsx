@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function SiteFooter({ className = "" }: { className?: string }) {
   return (
     <footer className={`border-t border-slate-200 bg-white ${className}`}>
@@ -21,15 +23,15 @@ export default function SiteFooter({ className = "" }: { className?: string }) {
           </span>
         </div>
         <div className="flex items-center gap-6 text-[11.5px] font-semibold text-ink">
-          <a href="#" className="hover:text-brand">
+          <Link href="/terminos" className="hover:text-brand">
             Términos de Servicio
-          </a>
-          <a href="#" className="hover:text-brand">
+          </Link>
+          <Link href="/privacidad" className="hover:text-brand">
             Privacidad
-          </a>
-          <a href="#" className="hover:text-brand">
+          </Link>
+          <Link href="/soporte" className="hover:text-brand">
             Soporte Técnico
-          </a>
+          </Link>
         </div>
       </div>
     </footer>
