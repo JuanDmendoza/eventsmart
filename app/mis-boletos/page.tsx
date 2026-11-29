@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import Navbar from "../_components/Navbar";
-import SiteFooter from "../_components/SiteFooter";
-import { CapacityCard, CapacityGlass } from "../_components/tickets/CapacityCard";
-import { activeTicket as t, client } from "../_components/tickets/data";
-import MobileTabBar from "../_components/tickets/MobileTabBar";
-import TicketCard, { DownloadIcon, WalletIcon } from "../_components/tickets/TicketCard";
-import TicketTabs from "../_components/tickets/TicketTabs";
+import Navbar from "@/components/layout/Navbar";
+import SiteFooter from "@/components/layout/SiteFooter";
+import { CapacityCard, CapacityGlass } from "@/components/tickets/CapacityCard";
+import { activeTicket as t, client } from "@/components/tickets/data";
+import MobileTabBar from "@/components/tickets/MobileTabBar";
+import TicketCard, { DownloadIcon, WalletIcon } from "@/components/tickets/TicketCard";
+import TicketTabs from "@/components/tickets/TicketTabs";
 
 export const metadata: Metadata = {
   title: "Mis Boletos · EventSmart",

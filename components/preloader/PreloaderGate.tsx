@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import Navbar from "../Navbar";
+import Navbar from "@/components/layout/Navbar";
 import Preloader from "./Preloader";
 
 type Phase = "loading" | "leaving" | "done";
