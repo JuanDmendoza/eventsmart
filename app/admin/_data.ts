@@ -34,20 +34,9 @@ export const recentCheckins = [
 
 /* ---------- Eventos ---------- */
 
-export type EventStatus = "live" | "selling" | "upcoming" | "done";
+export type EventStatus = import("@/lib/types").EventStatus;
 
-export const events: {
-  id: string;
-  name: string;
-  day: string;
-  month: string;
-  dates: string;
-  venue: string;
-  genre?: string;
-  status: EventStatus;
-  reserved: number;
-  max: number;
-}[] = [
+export const events: import("@/lib/types").EventItem[] = [
   { id: "sunset-2026", name: "Festival Sunset 2026", day: "24", month: "OCT", dates: "24 - 26 Octubre, 2026", venue: "Explanada Arena Norte", genre: "Electrónica / Pop", status: "live", reserved: 1450, max: 2000 },
   { id: "electrowave-2026", name: "ElectroWave Stage 2026", day: "12", month: "NOV", dates: "12 - 14 Noviembre, 2026", venue: "Parque Bicentenario", genre: "Synthwave / EDM", status: "selling", reserved: 4850, max: 5000 },
   { id: "indie-sounds", name: "Indie Sounds Weekend", day: "05", month: "DIC", dates: "05 - 07 Diciembre, 2026", venue: "Club Hípico Central", genre: "Indie Rock / Acústico", status: "upcoming", reserved: 420, max: 1500 },
@@ -56,18 +45,10 @@ export const events: {
 
 /* ---------- Asistentes ---------- */
 
-export type AccessType = "VIP" | "General" | "Fast-Track / Palco";
-export type AttendeeStatus = "Ingresado" | "Confirmado" | "Cancelado";
+export type AccessType = import("@/lib/types").AccessType;
+export type AttendeeStatus = import("@/lib/types").AttendeeStatus;
 
-export const attendees: {
-  code: string;
-  hash: string;
-  name: string;
-  doc: string;
-  access: AccessType;
-  issued: string;
-  status: AttendeeStatus;
-}[] = [
+export const attendees: import("@/lib/types").Attendee[] = [
   { code: "TKT-99214", hash: "SHA-256 #8821", name: "Sofía Velázquez Mendoza", doc: "1.094.882.114", access: "VIP", issued: "24 Oct 2026, 14:15", status: "Ingresado" },
   { code: "TKT-99215", hash: "SHA-256 #8822", name: "Carlos Andrés Rivas", doc: "1.082.940.221", access: "General", issued: "24 Oct 2026, 15:30", status: "Confirmado" },
   { code: "TKT-99216", hash: "SHA-256 #8823", name: "Valentina Gómez Peña", doc: "1.115.342.900", access: "Fast-Track / Palco", issued: "24 Oct 2026, 16:02", status: "Ingresado" },

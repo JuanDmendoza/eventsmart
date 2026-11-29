@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { NavSection } from "../Navbar";
+import type { NavSection } from "@/components/layout/Navbar";
 
 type Tab = NavSection | "perfil";
 

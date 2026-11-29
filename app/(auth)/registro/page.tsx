@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import AuthShell from "../_components/auth/AuthShell";
-import { TicketDevice } from "../_components/auth/devices";
-import RegisterForm from "../_components/auth/RegisterForm";
+import AuthShell from "@/components/auth/AuthShell";
+import { TicketDevice } from "@/components/auth/devices";
+import RegisterForm from "@/components/auth/RegisterForm";
 
 export const metadata: Metadata = {
   title: "Crear cuenta · EventSmart",

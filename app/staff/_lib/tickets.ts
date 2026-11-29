@@ -3,17 +3,8 @@
    Reemplazar por la API real de validación.
    ========================================================= */
 
-export type PassType = "General" | "VIP Lounge" | "VIP Gold" | "Fast-Track / Palco";
-
-export type Ticket = {
-  code: string;
-  holder: string;
-  doc: string;
-  pass: PassType;
-  zone: string;
-  gate: string;
-  adult: boolean;
-};
+export type PassType = import("@/lib/types").PassType;
+export type Ticket = import("@/lib/types").Ticket;
 
 export const station = {
   gate: "Puerta Norte 01",

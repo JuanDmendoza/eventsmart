@@ -1,4 +1,4 @@
-import { BrandLogo } from "../Navbar";
+import { BrandLogo } from "@/components/layout/Navbar";
 
 /* =========================================================
    Layout dividido de login / registro:
