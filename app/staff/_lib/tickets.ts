@@ -3,6 +3,8 @@
    Reemplazar por la API real de validación.
    ========================================================= */
 
+import { Ticket as TicketModel } from "@/lib/models";
+
 export type PassType = import("@/lib/types").PassType;
 export type Ticket = import("@/lib/types").Ticket;
 
@@ -17,7 +19,7 @@ export const station = {
 };
 
 /** Prefijo del contenido de los QR que genera EventSmart. */
-export const QR_PREFIX = "EVENTSMART:";
+export const QR_PREFIX = TicketModel.QR_PREFIX;
 
 export const tickets: Ticket[] = [
   { code: "TKT-99214", holder: "Sofía Velázquez", doc: "4892104-K", pass: "VIP Gold", zone: "Puerta A Palcos", gate: "Puerta A — Palco N-14", adult: true },
@@ -34,15 +36,10 @@ export const tickets: Ticket[] = [
 ];
 
 /** Deja solo letras y números en mayúscula: "10.892.441-k" → "10892441K". */
-export const normalize = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+export { normalize } from "@/lib/models";
 
 /** Acepta el contenido de un QR ("EVENTSMART:TKT-99214"), un código o un documento. */
-export function findTicket(input: string): Ticket | undefined {
-  const raw = input.trim().toUpperCase();
-  const key = normalize(raw.startsWith(QR_PREFIX) ? raw.slice(QR_PREFIX.length) : raw);
-  if (!key) return undefined;
-  return tickets.find((t) => normalize(t.code) === key || normalize(t.doc) === key);
-}
+export const findTicket = (input: string): Ticket | undefined => TicketModel.find(tickets, input);
 
 /** Valida el formato básico de un documento (RUT/cédula/DNI): 6–12 caracteres, termina en dígito o K. */
-export const isDocFormat = (s: string) => /^[0-9]{5,11}[0-9K]$/.test(normalize(s));
+export const isDocFormat = (s: string) => TicketModel.isDocFormat(s);
