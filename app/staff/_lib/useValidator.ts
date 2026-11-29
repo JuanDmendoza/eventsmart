@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { findTicket, station, type PassType, type Ticket } from "./tickets";
+import { TicketValidator, clock } from "@/lib/models";
+import { findTicket, station, tickets, type PassType, type Ticket } from "./tickets";
 
 /* =========================================================
    Estado de validación del turno: historial, boletos ya usados
@@ -30,8 +31,6 @@ export type Incident = {
   notes: string;
   time: string;
 };
-
-const clock = (d = new Date()) => d.toTimeString().slice(0, 8);
 
 type Seed = { time: string; code: string; holder: string; pass: PassType | "Desconocido"; status: Status; firstUse?: { time: string; gate: string } };
 
@@ -68,32 +67,12 @@ let nextId = 1;
 export function useValidator() {
   const [history, setHistory] = useState<Validation[]>(initialHistory);
   // Ref (no estado): dos lecturas seguidas del mismo QR deben ver el primer uso al instante
-  const used = useRef(new Map(initialUsed));
+  const validator = useRef(new TicketValidator(tickets, station.gate, initialUsed));
   const [incidents, setIncidents] = useState<Incident[]>([]);
 
   const validate = useCallback(
     (input: string, method: Validation["method"]): Validation => {
-      const start = performance.now();
-      const now = new Date();
-      const ticket = findTicket(input);
-      const prior = ticket ? used.current.get(ticket.code) : undefined;
-      const status: Status = !ticket ? "invalid" : prior ? "used" : "valid";
-
-      const result: Validation = {
-        id: nextId++,
-        status,
-        input: input.trim(),
-        method,
-        time: clock(now),
-        at: now.getTime(),
-        ms: Math.max(1, Math.round(performance.now() - start)),
-        ticket,
-        firstUse: prior,
-      };
-
-      if (ticket && status === "valid") {
-        used.current.set(ticket.code, { time: clock(now).slice(0, 5), gate: station.gate });
-      }
+      const result: Validation = { id: nextId++, ...validator.current.validate(input, method) };
       setHistory((h) => [result, ...h]);
       return result;
     },
@@ -104,12 +83,7 @@ export function useValidator() {
     setIncidents((list) => [{ ...i, id: nextId++, time: clock() }, ...list]);
   }, []);
 
-  const stats = {
-    total: history.length,
-    ok: history.filter((h) => h.status === "valid").length,
-    duplicates: history.filter((h) => h.status === "used").length,
-    invalid: history.filter((h) => h.status === "invalid").length,
-  };
+  const stats = TicketValidator.stats(history);
 
   return { history, validate, incidents, reportIncident, stats };
 }
