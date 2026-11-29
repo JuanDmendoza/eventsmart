@@ -2,29 +2,37 @@
 
 import { useState } from "react";
 import { Badge, Card, Pagination, TableShell, fmt, type Tone } from "../_components/ui";
-import { attendeeTotals as totals, attendees, currentEvent, type AccessType, type AttendeeStatus } from "../_data";
+import type { AccessType, Attendee, AttendeeStatus } from "@/lib/types";
 
 type Filter = "all" | AttendeeStatus;
+type Totals = { all: number; pending: number; checkedIn: number; cancelled: number };
 
-const filters: { id: Filter; label: string; count: number }[] = [
-  { id: "all", label: "Todos", count: totals.all },
-  { id: "Confirmado", label: "Pendiente de Ingreso", count: totals.pending },
-  { id: "Ingresado", label: "Ingresado en Puerta", count: totals.checkedIn },
-  { id: "Cancelado", label: "Cancelado / No Asistió", count: totals.cancelled },
-];
+const PAGE_SIZE = 20;
 
 const accessTone: Record<AccessType, Tone> = { VIP: "purple", General: "blue", "Fast-Track / Palco": "amber" };
 
-export default function AttendeesTable() {
+export default function AttendeesTable({ eventName, attendees, totals }: { eventName: string; attendees: Attendee[]; totals: Totals }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
   const query = q.trim().toLowerCase();
 
-  const rows = attendees.filter(
+  const filters: { id: Filter; label: string; count: number }[] = [
+    { id: "all", label: "Todos", count: totals.all },
+    { id: "Confirmado", label: "Pendiente de Ingreso", count: totals.pending },
+    { id: "Ingresado", label: "Ingresado en Puerta", count: totals.checkedIn },
+    { id: "Cancelado", label: "Cancelado / No Asistió", count: totals.cancelled },
+  ];
+
+  const matching = attendees.filter(
     (a) =>
       (filter === "all" || a.status === filter) &&
       (!query || `${a.name} ${a.doc} ${a.code}`.toLowerCase().includes(query)),
   );
+  const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount);
+  const from = (current - 1) * PAGE_SIZE;
+  const rows = matching.slice(from, from + PAGE_SIZE);
 
   return (
     <>
@@ -38,22 +46,17 @@ export default function AttendeesTable() {
             <input
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder="Buscar por nombre, documento de identidad o código de boleto..."
               className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-3 text-[12.5px] outline-none placeholder:text-faint focus:border-brand focus:ring-3 focus:ring-brand/12"
             />
           </label>
-          <button
-            type="button"
-            className="flex cursor-pointer items-center gap-6 rounded-lg border border-slate-200 px-3.5 py-2.5 text-[12.5px] text-muted hover:border-slate-300"
-          >
-            <span>
-              Evento: <strong className="text-ink">{currentEvent.name}</strong>
-            </span>
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </button>
+          <span className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[12.5px] text-muted">
+            Evento: <strong className="text-ink">{eventName}</strong>
+          </span>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -62,7 +65,10 @@ export default function AttendeesTable() {
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFilter(f.id)}
+                onClick={() => {
+                  setFilter(f.id);
+                  setPage(1);
+                }}
                 className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
                   filter === f.id ? "border-brand bg-brand text-white" : "border-slate-200 bg-slate-50 text-ink hover:bg-slate-100"
                 }`}
@@ -71,9 +77,6 @@ export default function AttendeesTable() {
               </button>
             ))}
           </div>
-          <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-emerald-600">
-            <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" /> Auto-actualización activa
-          </span>
         </div>
       </Card>
 
@@ -126,7 +129,7 @@ export default function AttendeesTable() {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-muted">
-                    Sin resultados en esta página.
+                    {attendees.length === 0 ? "Este evento aún no tiene boletos emitidos." : "Ningún boleto coincide con la búsqueda."}
                   </td>
                 </tr>
               )}
@@ -134,11 +137,21 @@ export default function AttendeesTable() {
           </table>
         </TableShell>
         <Pagination
-          pages={[1, 2]}
+          page={current}
+          pageCount={pageCount}
+          onPage={setPage}
           summary={
-            <>
-              Mostrando <strong className="text-ink">1 - {rows.length}</strong> de <strong className="text-ink">{fmt(totals.all)}</strong> registros
-            </>
+            matching.length === 0 ? (
+              "Sin registros"
+            ) : (
+              <>
+                Mostrando{" "}
+                <strong className="text-ink">
+                  {from + 1} - {from + rows.length}
+                </strong>{" "}
+                de <strong className="text-ink">{fmt(matching.length)}</strong> registros
+              </>
+            )
           }
         />
       </Card>

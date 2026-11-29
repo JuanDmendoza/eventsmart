@@ -1,11 +1,15 @@
-import { Badge, Button, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
-import { attendeeTotals, capacity } from "../_data";
+import { getAttendees, getSelectedEvent } from "@/lib/services/admin";
+import { Badge, Button, EmptyState, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
 import AttendeesTable from "./AttendeesTable";
 
-export default function AdminAsistentes() {
-  const issuedPct = pct(capacity.checkedIn, capacity.max);
-  const remaining = capacity.max - capacity.checkedIn;
-  const perOrder = Math.round((capacity.checkedIn / attendeeTotals.batches) * 100) / 100;
+export default async function AdminAsistentes() {
+  const event = await getSelectedEvent();
+  if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
+
+  const { attendees, totals, capacity } = await getAttendees(event);
+  const issuedPct = pct(capacity.reserved, capacity.max);
+  const remaining = Math.max(0, capacity.max - capacity.reserved);
+  const checkedPct = pct(capacity.checkedIn, capacity.reserved);
 
   return (
     <>
@@ -22,21 +26,22 @@ export default function AdminAsistentes() {
       />
 
       <div className="mb-5 grid gap-4 md:grid-cols-3">
-        <Kpi label="TOTAL BOLETOS EMITIDOS" badge={<Badge tone="blue">{issuedPct}% asignado</Badge>} value={fmt(capacity.checkedIn)} unit={`/ ${fmt(capacity.max)}`}>
+        <Kpi label="TOTAL BOLETOS EMITIDOS" badge={<Badge tone="blue">{issuedPct}% asignado</Badge>} value={fmt(capacity.reserved)} unit={`/ ${fmt(capacity.max)}`}>
           <Progress value={issuedPct} />
           <p className="text-right text-[11.5px] font-semibold text-muted">Meta: {fmt(capacity.max)} cupos</p>
         </Kpi>
-        <Kpi label="AFORO RESTANTE EN TIEMPO REAL" badge={<Badge tone="amber" dot>En Vivo</Badge>} value={fmt(remaining)} unit="cupos disponibles">
+        <Kpi label="AFORO RESTANTE" badge={event.status === "live" ? <Badge tone="amber" dot>En Vivo</Badge> : undefined} value={fmt(remaining)} unit="cupos disponibles">
           <Progress value={100 - issuedPct} color="bg-amber-500" />
           <p className="text-right text-[11.5px] font-bold text-amber-700">{Math.round((100 - issuedPct) * 10) / 10}% remanente</p>
         </Kpi>
-        <Kpi label="LOTES DE RESERVA" badge={<Badge tone="green">Sincronizado</Badge>} value={fmt(attendeeTotals.batches)} unit="transacciones">
-          <Progress value={85} color="bg-emerald-500" />
-          <p className="text-right text-[11.5px] font-bold text-emerald-600">{perOrder} boletos / orden</p>
+        <Kpi label="INGRESADOS EN PUERTA" badge={<Badge tone="green">{checkedPct}%</Badge>} value={fmt(capacity.checkedIn)} unit={`/ ${fmt(capacity.reserved)} boletos`}>
+          <Progress value={checkedPct} color="bg-emerald-500" />
+          <p className="text-right text-[11.5px] font-bold text-emerald-600">{fmt(totals.cancelled)} cancelados</p>
         </Kpi>
       </div>
 
-      <AttendeesTable />
+      {/* key: al cambiar de evento se reinician filtros y página */}
+      <AttendeesTable key={event.id} eventName={event.name} attendees={attendees} totals={totals} />
     </>
   );
 }

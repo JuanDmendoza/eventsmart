@@ -15,6 +15,26 @@ export type EventItem = {
   status: EventStatus;
   reserved: number;
   max: number;
+  /** URL pública de la imagen en Supabase Storage. */
+  image?: string;
+};
+
+export type EventCategory = "electronica" | "indie" | "cultural" | "urbano";
+
+/** Datos de un evento tal como se editan en el formulario del admin. */
+export type EventInput = {
+  id?: string;
+  slug: string;
+  name: string;
+  venue: string;
+  city: string;
+  genre: string;
+  category: EventCategory | "";
+  status: EventStatus;
+  startsOn: string; // YYYY-MM-DD
+  endsOn: string;
+  capacity: number;
+  imageUrl: string | null;
 };
 
 export type PassType = "General" | "VIP Lounge" | "VIP Gold" | "Fast-Track / Palco";

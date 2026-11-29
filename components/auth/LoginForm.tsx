@@ -1,25 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useActionState } from "react";
+import { login } from "@/app/(auth)/actions";
 import { AuthTitle } from "./AuthShell";
-import { Divider, Field, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
+import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
 
 export default function LoginForm() {
-  const router = useRouter();
+  const next = useSearchParams().get("next") ?? "";
+  const [state, action, pending] = useActionState(login, undefined);
+
   return (
     <>
       <AuthTitle lead="Inicia sesión en" subtitle="Ingresa tus datos para acceder a tus boletos y eventos" />
       <GoogleButton />
       <Divider>O continúa con tu correo</Divider>
 
-      {/* TODO: conectar con la autenticación real */}
-      <form className="space-y-4" onSubmit={(e) => {
-          e.preventDefault();
-          router.push("/mis-boletos");
-        }}>
-        <Field id="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />
-        <PasswordField id="password" label="Contraseña" placeholder="••••••••••••" autoComplete="current-password" required />
+      <form className="space-y-4" action={action}>
+        <input type="hidden" name="next" value={next} />
+        <FormMessage state={state} />
+        <Field id="email" name="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />
+        <PasswordField id="password" name="password" label="Contraseña" placeholder="••••••••••••" autoComplete="current-password" required />
 
         <label className="flex cursor-pointer items-center gap-2 text-[12px] text-muted">
           <input type="checkbox" className="size-3.5 accent-brand" />
@@ -27,7 +29,7 @@ export default function LoginForm() {
         </label>
 
         <div className="pt-1">
-          <SubmitButton>Iniciar Sesión</SubmitButton>
+          <SubmitButton pending={pending}>Iniciar Sesión</SubmitButton>
         </div>
       </form>
 

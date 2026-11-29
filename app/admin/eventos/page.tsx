@@ -1,16 +1,29 @@
-import { Button, PageHeader } from "../_components/ui";
+import { requireRole } from "@/lib/auth";
+import { getAdminEvents } from "@/lib/services/events";
+import Link from "next/link";
+import { PageHeader } from "../_components/ui";
 import EventsList from "./EventsList";
 
-export default function AdminEventos() {
+export default async function AdminEventos() {
+  await requireRole("admin");
+  const events = await getAdminEvents();
+
   return (
     <>
       <PageHeader
         lead="Gestión de"
         script="eventos y festivales"
         subtitle="Administra las fechas, sedes y límites estrictos de aforo global"
-        actions={<Button variant="primary">＋ Crear Nuevo Evento</Button>}
+        actions={
+          <Link
+            href="/admin/eventos/nuevo"
+            className="flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-[12.5px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] transition-colors hover:bg-brand-dark"
+          >
+            ＋ Crear Nuevo Evento
+          </Link>
+        }
       />
-      <EventsList />
+      <EventsList events={events} />
     </>
   );
 }
