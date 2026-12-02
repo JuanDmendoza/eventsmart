@@ -1,4 +1,4 @@
-import type { PassType } from "../_lib/tickets";
+import type { PassType, StaffStation } from "@/lib/types";
 import type { Status, Validation } from "../_lib/useValidator";
 
 /* =========================================================
@@ -41,9 +41,54 @@ export const statusMeta: Record<
     soft: "bg-rose-50 border-rose-200 text-rose-700",
     text: "text-rose-600",
     icon: "✕",
-    instruction: () => "No permitir ingreso. Código no registrado: verificar con ingreso manual por documento.",
+    instruction: (v) =>
+      v.reason === "error"
+        ? "Sin conexión con el servidor: la lectura NO se registró. Reintenta en unos segundos."
+        : v.reason === "cancelled"
+          ? "No permitir ingreso. El boleto fue cancelado: dirigir al asistente a taquilla."
+          : "No permitir ingreso. Código no registrado para este evento: verificar con ingreso manual por documento.",
   },
 };
+
+/** Selector de puesto: puertas agrupadas por evento. */
+export function StationSelect({
+  stations,
+  value,
+  onChange,
+  className = "",
+}: {
+  stations: StaffStation[];
+  value: string;
+  onChange: (gateId: string) => void;
+  className?: string;
+}) {
+  const events = [...new Map(stations.map((s) => [s.eventId, s.eventName])).entries()];
+  return (
+    <label className={`relative flex items-center ${className}`}>
+      <span className="sr-only">Puerta de control</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full cursor-pointer appearance-none truncate rounded-lg border border-slate-200 bg-white py-1.5 pl-2.5 pr-7 text-[11.5px] font-bold text-ink outline-none hover:border-slate-300 focus:border-brand"
+      >
+        {events.map(([id, name]) => (
+          <optgroup key={id} label={name}>
+            {stations
+              .filter((s) => s.eventId === id)
+              .map((s) => (
+                <option key={s.gateId} value={s.gateId}>
+                  {s.gateName} · {s.zone}
+                </option>
+              ))}
+          </optgroup>
+        ))}
+      </select>
+      <svg className="pointer-events-none absolute right-2 text-muted" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
+        <polyline points="6 9 12 15 18 9" />
+      </svg>
+    </label>
+  );
+}
 
 const passTone: Record<PassType, string> = {
   General: "bg-brand-surface text-brand border-brand-border",

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Anton, Pinyon_Script, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+import SessionProvider from "@/components/layout/SessionProvider";
+import { getNavSession } from "@/lib/navSession";
 
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
@@ -37,7 +39,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="es"
       className={`${jakarta.variable} ${anton.variable} ${pinyon.variable} ${grotesk.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {/* La sesión se pide aquí (sin await) y se reutiliza en cada navegación: el navbar no vuelve a esperar. */}
+        <SessionProvider session={getNavSession()}>{children}</SessionProvider>
+      </body>
     </html>
   );
 }

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { station } from "../_lib/tickets";
 import { feedback, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { Logo, PassBadge, StatusTag, formatDoc, statusMeta } from "./shared";
+import { Logo, PassBadge, StationSelect, StatusTag, statusMeta } from "./shared";
+import type { StationProps } from "./StaffApp";
 
 /* =========================================================
    Staff — escritorio (puesto fijo con webcam / lector USB).
@@ -18,15 +18,18 @@ type V = ReturnType<typeof useValidator>;
 const RESUME_MS = 3000;
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-export default function StaffDesktop({ v }: { v: V }) {
+export default function StaffDesktop({ v, operator, stations, onStationChange }: { v: V } & StationProps) {
   const [last, setLast] = useState<Validation | null>(null);
   const [paused, setPaused] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState("");
-  const { validate } = v;
+  const { validate, station } = v;
 
   const run = useCallback(
-    (input: string, method: Validation["method"]) => {
-      const r = validate(input, method);
+    async (input: string, method: Validation["method"]) => {
+      setBusy(true);
+      const r = await validate(input, method);
+      setBusy(false);
       feedback(r.status);
       setLast(r);
       setPaused(true);
@@ -40,8 +43,8 @@ export default function StaffDesktop({ v }: { v: V }) {
     return () => clearTimeout(t);
   }, [paused, last]);
 
-  const occ = station.occupancy;
-  const occPct = Math.round((occ.current / occ.max) * 100);
+  const occ = v.occupancy;
+  const occPct = occ && occ.capacity > 0 ? Math.round((occ.checkedIn / occ.capacity) * 100) : 0;
 
   return (
     <div className="min-h-dvh bg-slate-50">
@@ -52,18 +55,21 @@ export default function StaffDesktop({ v }: { v: V }) {
               <Logo />
             </Link>
             <div className="border-l border-slate-200 pl-4">
-              <p className="text-[14px] font-extrabold text-ink">EventSmart Access — {station.gate}</p>
+              <p className="text-[14px] font-extrabold text-ink">EventSmart Access — {station.gateName}</p>
               <p className="text-[11.5px] text-muted">
-                {station.event} • <span className="font-semibold text-brand">{station.turnstile}</span>
+                {station.eventName} • <span className="font-semibold text-brand">{station.terminal ? `Terminal ${station.terminal}` : station.zone}</span>
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-1.5">
-            <span className="flex size-8 items-center justify-center rounded-full bg-brand text-[11px] font-extrabold text-white">{station.operator.initials}</span>
-            <span className="leading-tight">
-              <span className="block text-[12.5px] font-bold text-ink">{station.operator.name}</span>
-              <span className="block text-[10.5px] text-muted">{station.operator.shift}</span>
-            </span>
+          <div className="flex items-center gap-3">
+            <StationSelect stations={stations} value={station.gateId} onChange={onStationChange} className="w-64" />
+            <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-1.5">
+              <span className="flex size-8 items-center justify-center rounded-full bg-brand text-[11px] font-extrabold text-white">{operator.initials}</span>
+              <span className="leading-tight">
+                <span className="block text-[12.5px] font-bold text-ink">{operator.name}</span>
+                <span className="block text-[10.5px] text-muted">{operator.role}</span>
+              </span>
+            </div>
           </div>
         </div>
       </header>
@@ -73,7 +79,7 @@ export default function StaffDesktop({ v }: { v: V }) {
         <div className="space-y-5">
           <Scanner
             onDetect={(t) => run(t, "qr")}
-            paused={paused}
+            paused={paused || busy}
             flash={paused ? last?.status : null}
             hint="Acerque el código QR del boleto al lector"
             label="Cámara del puesto • Molinete"
@@ -92,7 +98,7 @@ export default function StaffDesktop({ v }: { v: V }) {
               className="mt-3 flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!manual.trim()) return;
+                if (!manual.trim() || busy) return;
                 run(manual, "manual");
                 setManual("");
               }}
@@ -101,22 +107,18 @@ export default function StaffDesktop({ v }: { v: V }) {
                 autoFocus
                 value={manual}
                 onChange={(e) => setManual(e.target.value)}
-                placeholder="10.892.441-K o código AA-094"
+                placeholder="Documento o código del boleto"
                 className="min-w-0 flex-1 rounded-lg border-2 border-slate-200 px-3 py-2.5 font-mono text-[14px] font-bold text-ink outline-none placeholder:font-sans placeholder:text-[12.5px] placeholder:font-normal placeholder:text-faint focus:border-brand"
               />
-              <button type="submit" className="cursor-pointer rounded-lg bg-brand px-4 text-[12.5px] font-bold text-white hover:bg-brand-dark">
-                ✓ Validar
+              <button
+                type="submit"
+                disabled={busy}
+                className="cursor-pointer rounded-lg bg-brand px-4 text-[12.5px] font-bold text-white hover:bg-brand-dark disabled:cursor-wait disabled:bg-slate-300"
+              >
+                {busy ? "Validando…" : "✓ Validar"}
               </button>
             </form>
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted">
-              <span className="font-semibold">Búsqueda rápida:</span>
-              {["10892441K", "AA-094", "VIP-103", "TKT-99214"].map((s) => (
-                <button key={s} type="button" onClick={() => setManual(s.includes("-") ? s : formatDoc(s))} className="cursor-pointer rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono hover:bg-slate-100">
-                  {s.includes("-") ? s : formatDoc(s)}
-                </button>
-              ))}
-            </div>
-            <p className="mt-3 text-right text-[10.5px] text-faint">Base Local Caché: {fmt(station.cacheSize)} pases</p>
+            {occ && <p className="mt-3 text-right text-[10.5px] text-faint">{fmt(occ.reserved)} boletos activos para este evento</p>}
           </section>
         </div>
 
@@ -138,13 +140,14 @@ export default function StaffDesktop({ v }: { v: V }) {
           </div>
 
           {last ? <BigResult r={last} /> : <Waiting />}
+          {v.loadError && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[12px] font-semibold text-amber-700">{v.loadError}</p>}
 
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-[14px] font-extrabold text-ink">
                 Historial en Vivo de Validaciones <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold text-muted">Últimos 6</span>
               </h3>
-              <button type="button" onClick={() => exportCsv(v.history)} className="cursor-pointer text-[11.5px] font-bold text-rose-600 hover:underline">
+              <button type="button" onClick={() => exportCsv(v.history, station.gateName)} className="cursor-pointer text-[11.5px] font-bold text-rose-600 hover:underline">
                 ⤓ Exportar Auditoría CSV
               </button>
             </div>
@@ -173,20 +176,27 @@ export default function StaffDesktop({ v }: { v: V }) {
                       </td>
                     </tr>
                   ))}
+                  {v.history.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-muted">
+                        Aún no hay lecturas en esta puerta.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
             <div className="mt-4 flex items-center gap-3 border-t border-slate-100 pt-3 text-[11px]">
-              <span className="font-extrabold tracking-[0.06em] text-muted">OCUPACIÓN PUERTA NORTE:</span>
+              <span className="font-extrabold tracking-[0.06em] text-muted">AFORO DEL EVENTO:</span>
               <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
                 <span className="h-full bg-emerald-500" style={{ width: `${Math.min(occPct, 50)}%` }} />
                 <span className="h-full bg-amber-400" style={{ width: `${Math.max(0, occPct - 50)}%` }} />
               </div>
               <span className="font-bold text-ink">
-                {fmt(occ.current)} / {fmt(occ.max)} ({occPct}%)
+                {occ ? `${fmt(occ.checkedIn)} / ${fmt(occ.capacity)} (${occPct}%)` : "—"}
               </span>
               <span className="flex items-center gap-1 text-muted">
-                <span className="size-1.5 rounded-full bg-emerald-500" /> Molinete sincronizado
+                <span className="size-1.5 rounded-full bg-emerald-500" /> Registro en línea
               </span>
             </div>
           </section>
@@ -216,9 +226,12 @@ function BigResult({ r }: { r: Validation }) {
           <span className="flex size-14 items-center justify-center rounded-full bg-white/25 text-3xl font-black">{m.icon}</span>
           <div>
             <span className="rounded bg-white/20 px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-[0.06em]">
-              CONFIRMACIÓN EN {(r.ms / 1000).toFixed(2)}s • {r.method === "qr" ? "QR" : "MANUAL"}
+              {r.ms !== undefined && `CONFIRMACIÓN EN ${(r.ms / 1000).toFixed(2)}s • `}
+              {r.method === "qr" ? "QR" : "MANUAL"}
             </span>
-            <p className="mt-1 text-[26px] font-extrabold leading-none">{r.status === "valid" ? "ACCESO VÁLIDO" : m.title}</p>
+            <p className="mt-1 text-[26px] font-extrabold leading-none">
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
+            </p>
             <p className="mt-1 text-[12.5px] font-semibold text-white/85">{t ? `${t.pass === "General" ? "Entrada General" : t.pass} ${t.code}` : m.sub}</p>
           </div>
         </div>
@@ -259,7 +272,7 @@ function BigResult({ r }: { r: Validation }) {
   );
 }
 
-function exportCsv(rows: Validation[]) {
+function exportCsv(rows: Validation[], gateName: string) {
   const header = "hora,codigo,titular,documento,pase,estado,metodo";
   const body = rows.map((h) =>
     [h.time, h.ticket?.code ?? h.input, h.ticket?.holder ?? "", h.ticket?.doc ?? "", h.ticket?.pass ?? "", statusMeta[h.status].short, h.method]
@@ -269,7 +282,7 @@ function exportCsv(rows: Validation[]) {
   const blob = new Blob([[header, ...body].join("\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `auditoria-${station.gate.replace(/\s+/g, "-").toLowerCase()}.csv`;
+  a.download = `auditoria-${gateName.replace(/\s+/g, "-").toLowerCase()}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 }

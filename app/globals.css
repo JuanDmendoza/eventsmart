@@ -61,6 +61,12 @@
   }
 }
 
+/* Reserva el espacio de la barra de scroll: sin esto, al pasar de una página corta (o aún cargando)
+   a una larga todo el contenido, navbar incluido, se corre unos píxeles. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   font-family: var(--font-sans);
   color: var(--color-ink);

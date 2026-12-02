@@ -9,7 +9,7 @@ export default async function NuevoEvento() {
   await requireRole("admin");
   return (
     <>
-      <PageHeader lead="Crear nuevo" script="evento" subtitle="Registra el festival, su sede, fechas, aforo e imagen para el catálogo." />
+      <PageHeader lead="Crear nuevo" script="evento" subtitle="Registra el evento (festival, concierto o deportivo), su sede, fechas, aforo e imagen para el catálogo." />
       <EventForm />
     </>
   );

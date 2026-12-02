@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { findTicket, isDocFormat, normalize, station } from "../_lib/tickets";
+import { Ticket as TicketModel, normalize } from "@/lib/models";
+import type { Ticket } from "@/lib/types";
 import { feedback, type Incident, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { Logo, PassBadge, StatusTag, formatDoc, initials, statusMeta } from "./shared";
+import { Logo, PassBadge, StationSelect, StatusTag, formatDoc, initials, statusMeta } from "./shared";
+import type { Operator, StationProps } from "./StaffApp";
 
 /* =========================================================
    Staff — móvil. Pensado para una mano y escaneo continuo:
@@ -18,7 +20,7 @@ type V = ReturnType<typeof useValidator>;
 // Debe coincidir con la duración de `animate-grow` en globals.css
 const AUTO_NEXT_MS = 2500;
 
-export default function StaffMobile({ v }: { v: V }) {
+export default function StaffMobile({ v, operator, stations, onStationChange }: { v: V } & StationProps) {
   const [tab, setTab] = useState<Tab>("scan");
   const [incidentPreset, setIncidentPreset] = useState<string | null>(null);
 
@@ -39,16 +41,14 @@ export default function StaffMobile({ v }: { v: V }) {
             <span className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
               <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" /> En línea
             </span>
-            <span className="flex size-7 items-center justify-center rounded-full bg-brand text-[10px] font-extrabold text-white" title={station.operator.name}>
-              {station.operator.initials}
+            <span className="flex size-7 items-center justify-center rounded-full bg-brand text-[10px] font-extrabold text-white" title={operator.name}>
+              {operator.initials}
             </span>
           </div>
         </div>
-        <div className="flex items-center justify-between border-t border-slate-100 px-4 py-1.5 text-[11px]">
-          <span className="font-bold text-ink">
-            ▣ {station.gate} • {station.sector}
-          </span>
-          <span className="font-semibold text-muted">{station.operator.shift}</span>
+        <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-1.5 text-[11px]">
+          <StationSelect stations={stations} value={v.station.gateId} onChange={onStationChange} className="min-w-0 flex-1" />
+          <span className="shrink-0 font-semibold text-muted">{operator.role}</span>
         </div>
       </header>
 
@@ -61,6 +61,8 @@ export default function StaffMobile({ v }: { v: V }) {
             key={incidentPreset ?? "none"}
             preset={incidentPreset}
             incidents={v.incidents}
+            gateName={v.station.gateName}
+            operator={operator}
             onSubmit={(i) => {
               v.reportIncident(i);
               setIncidentPreset(null);
@@ -79,11 +81,14 @@ export default function StaffMobile({ v }: { v: V }) {
 
 function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Validation) => void; onManual: () => void; onHistory: () => void }) {
   const [result, setResult] = useState<Validation | null>(null);
+  const [busy, setBusy] = useState(false);
   const { validate } = v;
 
   const onDetect = useCallback(
-    (text: string) => {
-      const r = validate(text, "qr");
+    async (text: string) => {
+      setBusy(true);
+      const r = await validate(text, "qr");
+      setBusy(false);
       feedback(r.status);
       setResult(r);
     },
@@ -101,7 +106,7 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
     <div className="space-y-4">
       <Scanner
         onDetect={onDetect}
-        paused={!!result}
+        paused={!!result || busy}
         flash={result?.status ?? null}
         onManual={onManual}
         className={`w-full transition-[height] duration-300 ${result ? "h-[26dvh] min-h-[180px]" : "h-[46dvh] min-h-[280px]"}`}
@@ -131,7 +136,9 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
           )}
         </>
       ) : (
-        <p className="text-center text-[12px] text-muted">Apunta la cámara al QR del boleto. La lectura es automática.</p>
+        <p className="text-center text-[12px] text-muted">
+          {busy ? "Validando boleto…" : "Apunta la cámara al QR del boleto. La lectura es automática."}
+        </p>
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-3.5">
@@ -159,6 +166,7 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
               </span>
             </li>
           ))}
+          {v.history.length === 0 && <li className="py-3 text-center text-[11.5px] text-muted">{v.loadError ?? "Aún no hay lecturas en esta puerta."}</li>}
         </ul>
       </section>
     </div>
@@ -183,13 +191,15 @@ export function ResultCard({ r }: { r: Validation }) {
         <div className="flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-full bg-white/25 text-xl font-black">{m.icon}</span>
           <div>
-            <p className="text-[17px] font-extrabold leading-tight">{m.title}</p>
+            <p className="text-[17px] font-extrabold leading-tight">
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "cancelled" ? "BOLETO CANCELADO" : m.title}
+            </p>
             <p className="text-[11.5px] font-semibold text-white/85">{t ? `${t.pass} • ${t.code}` : m.sub}</p>
           </div>
         </div>
         <div className="text-right">
           <p className="font-mono text-[13px] font-bold">{r.time}</p>
-          <p className="text-[9.5px] text-white/80">{r.ms} ms</p>
+          {r.ms !== undefined && <p className="text-[9.5px] text-white/80">{r.ms} ms</p>}
         </div>
       </div>
 
@@ -220,27 +230,49 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "K", "0", "⌫"];
 function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void }) {
   const [doc, setDoc] = useState("");
   const [searched, setSearched] = useState(false);
+  const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
   const [result, setResult] = useState<Validation | null>(null);
 
   const formatted = formatDoc(doc);
-  const valid = isDocFormat(doc);
-  const ticket = searched ? findTicket(doc) : undefined;
+  const valid = TicketModel.isDocFormat(doc);
+
+  const reset = () => {
+    setSearched(false);
+    setTicket(null);
+    setError(false);
+    setResult(null);
+  };
 
   const press = (k: string) => {
-    setSearched(false);
-    setResult(null);
+    reset();
     if (k === "⌫") setDoc((d) => d.slice(0, -1));
     else setDoc((d) => (normalize(d).length >= 12 ? d : d + k));
   };
 
   const clear = () => {
     setDoc("");
-    setSearched(false);
-    setResult(null);
+    reset();
   };
 
-  const confirm = () => {
-    const r = v.validate(doc, "manual");
+  const search = async () => {
+    setBusy(true);
+    setError(false);
+    try {
+      setTicket(await v.lookup(doc));
+      setSearched(true);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    setBusy(true);
+    const r = await v.validate(doc, "manual");
+    setBusy(false);
     feedback(r.status);
     setResult(r);
   };
@@ -303,16 +335,21 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
             <button
               type="button"
               onClick={confirm}
-              className="mt-4 w-full cursor-pointer rounded-xl bg-brand py-3.5 text-[14px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.5)] active:bg-brand-dark"
+              disabled={busy}
+              className="mt-4 w-full cursor-pointer rounded-xl bg-brand py-3.5 text-[14px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(37,99,235,0.5)] active:bg-brand-dark disabled:cursor-wait disabled:bg-slate-300"
             >
-              Validar e Ingresar Asistente
+              {busy ? "Validando…" : "Validar e Ingresar Asistente"}
             </button>
           </article>
         ) : (
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12.5px] font-semibold text-rose-700">
-            ✕ No hay boletos asociados al documento {formatted}. Verifica el número o reporta la incidencia.
+            ✕ No hay boletos de este evento asociados al documento {formatted}. Verifica el número o reporta la incidencia.
           </p>
         )
+      ) : error ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] font-semibold text-amber-700">
+          Sin conexión con el servidor. Reintenta la búsqueda en unos segundos.
+        </p>
       ) : null}
 
       {!result && (
@@ -343,11 +380,11 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
             </button>
             <button
               type="button"
-              disabled={!valid}
-              onClick={() => setSearched(true)}
+              disabled={!valid || busy}
+              onClick={search}
               className="cursor-pointer rounded-xl bg-brand py-3.5 text-[13px] font-bold text-white active:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-300"
             >
-              🔍 Buscar en Base
+              {busy ? "Buscando…" : "🔍 Buscar en Base"}
             </button>
           </div>
         </>
@@ -380,11 +417,14 @@ function HistoryTab({ v }: { v: V }) {
     <div className="space-y-3">
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-[10px] font-extrabold tracking-[0.06em] text-faint">{station.gate.toUpperCase()} • MOLINETE 4</p>
+          <p className="text-[10px] font-extrabold tracking-[0.06em] text-faint">
+            {v.station.gateName.toUpperCase()}
+            {v.station.terminal && ` • TERMINAL ${v.station.terminal}`}
+          </p>
           <h2 className="text-[17px] font-extrabold text-ink">Historial de Escaneos</h2>
         </div>
         <div className="text-right">
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">TOTAL TURNO</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">LECTURAS</p>
           <p className="text-[20px] font-extrabold text-ink">{v.stats.total}</p>
         </div>
       </div>
@@ -459,11 +499,15 @@ const URGENCIES: Incident["urgency"][] = ["Baja", "Media", "Alta", "Crítica"];
 function IncidentTab({
   preset,
   incidents,
+  gateName,
+  operator,
   onSubmit,
   onCancel,
 }: {
   preset: string | null;
   incidents: Incident[];
+  gateName: string;
+  operator: Operator;
   onSubmit: (i: Omit<Incident, "id" | "time">) => void;
   onCancel: () => void;
 }) {
@@ -502,19 +546,19 @@ function IncidentTab({
 
       {sent && (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12.5px] font-bold text-emerald-700">
-          ✓ Alerta enviada a Seguridad. Un supervisor fue notificado.
+          ✓ Incidencia registrada en este turno.
         </p>
       )}
 
       <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-3 text-[11.5px]">
         <div>
           <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">PUERTA</p>
-          <p className="font-bold text-ink">{station.gate}</p>
+          <p className="font-bold text-ink">{gateName}</p>
         </div>
         <div>
           <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">OPERADOR</p>
           <p className="font-bold text-ink">
-            {station.operator.name} ({station.operator.initials})
+            {operator.name} ({operator.initials})
           </p>
         </div>
       </div>

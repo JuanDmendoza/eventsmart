@@ -1,3 +1,4 @@
+import NavAccount, { NavUserLinks } from "@/components/layout/NavAccount";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
 
@@ -14,7 +15,7 @@ type InfoPageProps = {
 export default function InfoPage({ title, accent, intro, updated, children }: InfoPageProps) {
   return (
     <>
-      <Navbar active={null} />
+      <Navbar active={null} userLinks={<NavUserLinks />} account={<NavAccount />} />
 
       <section className="relative overflow-hidden bg-linear-to-r from-brand via-blue-600 to-sky-700">
         <div className="pointer-events-none absolute -left-20 top-0 size-[360px] rounded-full bg-white/10 blur-3xl" />

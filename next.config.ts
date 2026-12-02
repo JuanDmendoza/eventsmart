@@ -1,12 +1,13 @@
 import type { NextConfig } from "next";
 
-// Host del proyecto de Supabase, para que next/image acepte las imágenes del bucket.
-const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname : null;
+// Cuenta de Cloudinary (de CLOUDINARY_URL = cloudinary://key:secret@<cloud_name>),
+// para que next/image acepte solo las imágenes de eventos de esta cuenta.
+const cloudName = process.env.CLOUDINARY_URL ? new URL(process.env.CLOUDINARY_URL).hostname : null;
 
 const nextConfig: NextConfig = {
   images: {
-    remotePatterns: supabaseHost
-      ? [{ protocol: "https", hostname: supabaseHost, pathname: "/storage/v1/object/public/event-images/**" }]
+    remotePatterns: cloudName
+      ? [{ protocol: "https", hostname: "res.cloudinary.com", pathname: `/${cloudName}/image/upload/**` }]
       : [],
   },
   // Permite abrir el servidor de desarrollo desde el celular en la red local

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import Navbar from "@/components/layout/Navbar";
-import Preloader from "./Preloader";
+import Preloader, { type PreloaderImage } from "./Preloader";
 
 type Phase = "loading" | "leaving" | "done";
 
@@ -20,7 +20,17 @@ let hasPlayed = false;
  * El preloader se desvanece debajo del navbar, así no hay salto visual.
  * `?app=1` en la URL salta directo a la app.
  */
-export default function PreloaderGate({ children }: { children: React.ReactNode }) {
+type PreloaderGateProps = {
+  children: React.ReactNode;
+  /** Zona de cuenta del navbar (<NavAccount />). */
+  account?: React.ReactNode;
+  /** Links del navbar que dependen de la sesión (<NavUserLinks />). */
+  userLinks?: React.ReactNode;
+  /** Fotos de los eventos para las cartas del preloader. */
+  images?: Promise<PreloaderImage[]>;
+};
+
+export default function PreloaderGate({ children, account, userLinks, images }: PreloaderGateProps) {
   const [phase, setPhase] = useState<Phase>(() => (hasPlayed ? "done" : "loading"));
   const [search, setSearch] = useState("");
 
@@ -39,10 +49,11 @@ export default function PreloaderGate({ children }: { children: React.ReactNode 
 
   return (
     <SearchContext value={search}>
-      <Navbar ready={phase !== "loading"} search={search} onSearch={setSearch} />
+      <Navbar ready={phase !== "loading"} search={search} onSearch={setSearch} userLinks={userLinks} account={account} />
 
       {phase !== "done" && (
         <Preloader
+          images={images}
           onFinish={leave}
           className={`transition-opacity duration-500 ease-smooth ${phase === "leaving" ? "pointer-events-none opacity-0" : "opacity-100"}`}
         />

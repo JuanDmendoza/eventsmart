@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import NavAccount, { NavUserLinks } from "@/components/layout/NavAccount";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
 import MobileTabBar from "@/components/tickets/MobileTabBar";
@@ -29,7 +30,7 @@ const icons: Record<(typeof contactChannels)[number]["id"], React.ReactNode> = {
 export default function ContactoPage() {
   return (
     <>
-      <Navbar active="contacto" />
+      <Navbar active="contacto" userLinks={<NavUserLinks />} account={<NavAccount />} />
 
       <section className="relative overflow-hidden bg-linear-to-r from-brand via-blue-600 to-sky-700">
         <div className="pointer-events-none absolute -left-20 top-0 size-[360px] rounded-full bg-white/10 blur-3xl" />

@@ -51,6 +51,18 @@ const items = [
     icon: <path d="M4 4h16v16H4zM12 4v16" />,
   },
   {
+    href: "/admin/usuarios",
+    title: "Gestión de Usuarios",
+    subtitle: "Cuentas, roles y accesos",
+    icon: (
+      <>
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+      </>
+    ),
+  },
+  {
     href: "/admin/reportes",
     title: "Reportes",
     subtitle: "Exportación y balances",
@@ -220,13 +232,14 @@ export function AdminTopBarFallback() {
 
 function TopBarView({ pathname, events, selected }: { pathname: string | null; events?: NavEvent[]; selected?: string }) {
   const current = items.find((i) => isActive(pathname, i.href)) ?? items[0];
-  const isEvents = current.href === "/admin/eventos";
+  // El selector de festival no aplica a las secciones que no dependen de un evento.
+  const hidePicker = current.href === "/admin/eventos" || current.href === "/admin/usuarios";
   const showGate = current.href === "/admin/accesos" || current.href === "/admin/reportes";
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
       <div className="flex h-16 items-center gap-5 px-6 max-sm:px-4">
-        {!isEvents && <EventPicker events={events} selected={selected} />}
+        {!hidePicker && <EventPicker events={events} selected={selected} />}
 
         {current.href !== "/admin" && (
           <p className="text-[12px] max-md:hidden">

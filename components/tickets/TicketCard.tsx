@@ -1,5 +1,5 @@
+import type { MyTicket } from "@/lib/types";
 import QrCode, { ScanFrame } from "./QrCode";
-import { activeTicket as t, client } from "./data";
 
 /* =========================================================
    Boleto digital. Un solo componente con dos lecturas:
@@ -53,7 +53,12 @@ function Info({
   );
 }
 
-export default function TicketCard() {
+/** "VIP Gold" → "GOLD", "Fast-Track / Palco" → "PALCO", "General" → "GENERAL". */
+const passShort = (pass: string) => pass.split(/[\s/]+/).filter(Boolean).pop()!.toUpperCase();
+
+/** Boleto destacado. `when` es el texto de cuándo empieza ("Comienza en 3 días", "Evento en curso"). */
+export default function TicketCard({ ticket: t, when }: { ticket: MyTicket; when: string }) {
+  const place = t.event.city ? `${t.event.venue}, ${t.event.city}` : t.event.venue;
   return (
     <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.15)] md:flex">
       {/* Banda superior (teléfono) */}
@@ -62,7 +67,7 @@ export default function TicketCard() {
           <span className="flex size-3.5 items-center justify-center rounded-full bg-emerald-500 text-[8px]">✓</span>
           ENTRADA DIGITAL VERIFICADA
         </span>
-        <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-extrabold text-ink">♛ GOLD TIER VIP</span>
+        <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-extrabold text-ink">{t.pass.toUpperCase()}</span>
       </div>
 
       {/* Datos */}
@@ -72,45 +77,30 @@ export default function TicketCard() {
             ENTRADA DIGITAL VERIFICADA
           </span>
           <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-[10.5px] font-extrabold text-amber-700">
-            ☆ {t.tier}
+            ☆ {t.pass}
           </span>
         </div>
 
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[10px] font-extrabold tracking-[0.08em] text-brand md:hidden">FESTIVAL OFICIAL</p>
-            <h2 className="text-lg font-extrabold leading-tight tracking-[-0.02em] text-ink md:text-[30px]">
-              <span className="md:hidden">{t.shortName}</span>
-              <span className="max-md:hidden">{t.name}</span>
-            </h2>
+            <p className="text-[10px] font-extrabold tracking-[0.08em] text-brand md:hidden">EVENTO OFICIAL</p>
+            <h2 className="text-lg font-extrabold leading-tight tracking-[-0.02em] text-ink md:text-[30px]">{t.event.name}</h2>
             <p className="mt-1 flex items-center gap-1 text-[11px] text-muted md:text-[12.5px]">
-              <PinIcon /> {t.venue}
-              <span className="max-md:hidden"> · {t.stage}</span>
+              <PinIcon /> {place}
             </p>
           </div>
           <span className="shrink-0 rounded-lg border border-brand-border bg-brand-surface px-2 py-1 text-center text-[8px] font-bold leading-tight text-muted md:hidden">
             ACCESO
             <br />
-            <span className="text-[11px] font-extrabold text-brand">GOLD</span>
+            <span className="text-[11px] font-extrabold text-brand">{passShort(t.pass)}</span>
           </span>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-slate-100 bg-slate-50/70 p-4 md:mt-6 md:max-w-[520px] md:p-5">
-          <Info label="TITULAR DEL BOLETO" value={client.name} sub={`DNI: ${client.dni}`} />
-          <Info label="ZONA & ACCESO" value={t.zone} sub={t.zoneDetail} valueClass="text-brand" />
-          <Info
-            label="BRAZALETE CASHLESS"
-            value={t.cashless}
-            sub="Saldo cargado de cortesía"
-            className="max-md:hidden"
-          />
-          <Info
-            label="FECHA & HORARIO"
-            value={t.date}
-            sub={`Apertura ${t.opening}`}
-            subClass="font-bold text-emerald-600 max-md:hidden"
-          />
-          <Info label="HORARIO ENTRADA" value={t.opening} valueClass="text-emerald-600" className="md:hidden" />
+          <Info label="TITULAR DEL BOLETO" value={t.holder} sub={`Documento: ${t.doc}`} />
+          <Info label="ZONA & ACCESO" value={t.zone} sub={t.gate ?? "Puerta por asignar"} valueClass="text-brand" />
+          <Info label="CÓDIGO DE BOLETO" value={t.code} sub={t.status === "Ingresado" ? "Ya ingresaste al evento" : "Sin usar"} valueClass="font-mono text-ink" />
+          <Info label="FECHA" value={t.event.dates} sub={when} subClass="font-bold text-emerald-600" />
         </div>
 
         <div className="mt-6 hidden flex-wrap gap-3 md:flex">
@@ -142,10 +132,10 @@ export default function TicketCard() {
         </p>
         <ScanFrame className="w-full max-w-[200px]">
           <div className="rounded-xl bg-white p-4 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)]">
-            <QrCode seed={t.id} className="aspect-square w-full" />
+            <QrCode seed={t.code} className="aspect-square w-full" />
             <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] font-bold text-emerald-600 max-md:hidden">
               <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" />
-              {t.turnstile} emparejado
+              {t.terminal ? `Terminal ${t.terminal}` : "Listo para escanear"}
             </p>
           </div>
         </ScanFrame>

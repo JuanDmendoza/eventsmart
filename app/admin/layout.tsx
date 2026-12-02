@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { requireRole } from "@/lib/auth";
 import { getEventOptions, getSelectedEvent } from "@/lib/services/admin";
@@ -16,6 +17,7 @@ async function SidebarWithUser() {
 }
 
 async function TopBarWithEvents() {
+  await connection();
   const [events, selected] = await Promise.all([getEventOptions(), getSelectedEvent()]);
   return <AdminTopBar events={events.map(({ slug, name, status }) => ({ slug, name, status }))} selected={selected?.slug} />;
 }

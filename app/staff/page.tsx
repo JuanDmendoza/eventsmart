@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import StaffApp from "./_components/StaffApp";
+import { Suspense } from "react";
+import { getStaffContext } from "@/lib/services/tickets";
+import StaffApp, { StaffLoading } from "./_components/StaffApp";
 
 export const metadata: Metadata = {
   title: "Control de Puerta · EventSmart Staff",
@@ -11,6 +13,15 @@ export const viewport: Viewport = {
   maximumScale: 1,
 };
 
+async function StaffWithContext() {
+  const { operator, stations } = await getStaffContext();
+  return <StaffApp operator={operator} stations={stations} />;
+}
+
 export default function StaffPage() {
-  return <StaffApp />;
+  return (
+    <Suspense fallback={<StaffLoading />}>
+      <StaffWithContext />
+    </Suspense>
+  );
 }

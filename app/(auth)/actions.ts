@@ -24,7 +24,17 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
     return { error: error?.code === "email_not_confirmed" ? "Confirma tu correo antes de iniciar sesión." : "Correo o contraseña incorrectos." };
   }
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", data.user.id).single();
+  const { data: profile, error: profileError } = await supabase.from("profiles").select("role, active").eq("id", data.user.id).single();
+  if (profileError) {
+    // Sin perfil legible la app no puede saber el rol: mejor avisar que redirigir en círculo al login.
+    await supabase.auth.signOut();
+    console.error(`[login] No se pudo leer el perfil ${data.user.id}: ${profileError.message}`);
+    return { error: "No se pudo cargar tu perfil. Intenta de nuevo en unos minutos." };
+  }
+  if (!profile.active) {
+    await supabase.auth.signOut();
+    return { error: "Tu cuenta está desactivada. Escríbenos desde Contacto si crees que es un error." };
+  }
   const home = homeFor((profile?.role as UserRole) ?? "user");
   const next = safeNext(formData.get("next"));
 

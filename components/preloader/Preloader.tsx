@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import Image from "next/image";
+import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 
 /* =========================================================
    EventSmart — Preloader (Tailwind + CSS)
@@ -13,12 +14,14 @@ type CardState = { x: number; y: number; rot: number; scale: number; opacity: nu
 
 const DURATION_MS = 4800;
 
-// Entrada escalonada de las 4 fotos (fase 1–4)
+// Entrada escalonada de las 4 fotos (fase 1–4). `z` = orden en la pila: cada foto nueva queda encima.
+// La carta del centro del abanico (índice 2) entra de última: así la foto que queda arriba de la pila
+// es la misma que pasa al centro, y ninguna foto "vuelve" al frente después de haber sido tapada.
 const POP_IN = [
-  { start: 5, dur: 15, fromY: 40, rot: -7, scale: 1 },
-  { start: 18, dur: 16, fromY: 45, rot: 6, scale: 1 },
-  { start: 32, dur: 14, fromY: 40, rot: -4, scale: 1.02 },
-  { start: 44, dur: 14, fromY: 40, rot: 9, scale: 1 },
+  { start: 5, dur: 15, fromY: 40, rot: -7, scale: 1, z: 1 },
+  { start: 18, dur: 16, fromY: 45, rot: 6, scale: 1, z: 2 },
+  { start: 44, dur: 14, fromY: 40, rot: -4, scale: 1.02, z: 4 },
+  { start: 32, dur: 14, fromY: 40, rot: 9, scale: 1, z: 3 },
 ];
 
 // Abanico final (fase 5): posición desde -> hasta
@@ -45,15 +48,15 @@ function computeCards(p: number): CardState[] {
   // Fases 1–4: fotos aparecen y se apilan
   POP_IN.forEach((c) => {
     if (p < c.start) {
-      states.push({ x: 0, y: c.fromY, rot: 0, scale: 0.7, opacity: 0, z: 1 });
+      states.push({ x: 0, y: c.fromY, rot: 0, scale: 0.7, opacity: 0, z: c.z });
     } else if (p < c.start + c.dur) {
       const t = easeOutBack((p - c.start) / c.dur);
-      states.push({ x: 0, y: c.fromY * (1 - t), rot: c.rot * t, scale: 0.7 + 0.3 * t, opacity: t, z: 1 });
+      states.push({ x: 0, y: c.fromY * (1 - t), rot: c.rot * t, scale: 0.7 + 0.3 * t, opacity: t, z: c.z });
     } else {
-      states.push({ x: 0, y: 0, rot: c.rot, scale: c.scale, opacity: 1, z: 1 });
+      states.push({ x: 0, y: 0, rot: c.rot, scale: c.scale, opacity: 1, z: c.z });
     }
   });
-  // Ticket: oculto hasta el abanico
+  // Carta 5 (ticket o 5ª foto): oculta hasta el abanico
   states.push({ x: 0, y: 40, rot: 0, scale: 0.85, opacity: 0, z: 1 });
 
   // Fase 5: abanico (58% – 85%)
@@ -89,7 +92,84 @@ function computeCards(p: number): CardState[] {
   return states;
 }
 
+/** Foto de un evento real para las cartas del preloader. */
+export type PreloaderImage = { src: string; name: string };
+
+/**
+ * Foto del evento sobre la ilustración de la carta. Espera la lista sin frenar la animación
+ * (va en <Suspense>) y aparece con un fundido cuando la imagen termina de cargar.
+ */
+/**
+ * Versión liviana desde el CDN de Cloudinary, ya recortada al tamaño de la carta (2x para pantallas retina).
+ * Se pide directo a Cloudinary (sin el optimizador de Next) para que llegue antes de que la carta aparezca.
+ */
+const cardSrc = (src: string) => src.replace("/image/upload/", "/image/upload/c_fill,w_400,h_460,f_auto,q_auto/");
+
+function EventPhoto({ images, index }: { images: Promise<PreloaderImage[]>; index: number }) {
+  const img = use(images)[index];
+  const [loaded, setLoaded] = useState(false);
+  if (!img) return null; // menos fotos que cartas: esta conserva la ilustración
+  return (
+    <Image
+      src={cardSrc(img.src)}
+      alt={img.name}
+      fill
+      unoptimized
+      priority
+      onLoad={() => setLoaded(true)}
+      className={`object-cover transition-opacity duration-500 ${loaded ? "opacity-100" : "opacity-0"}`}
+    />
+  );
+}
+
+/** Contenido de la carta 5: el ticket criptográfico. */
+function TicketFace() {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-between rounded bg-white px-2.5 py-3">
+      <div className="flex items-center gap-[5px] text-[8px] font-extrabold tracking-[0.08em] text-ink">
+        <span className="size-[5px] rounded-full bg-brand" />
+        EVENTSMART PASS
+      </div>
+      <div className="relative my-1.5 flex size-[108px] items-center justify-center rounded-lg border border-brand-border bg-slate-50">
+        <span className="absolute left-1 top-1 size-3 border-2 border-b-0 border-r-0 border-brand" />
+        <span className="absolute right-1 top-1 size-3 border-2 border-b-0 border-l-0 border-brand" />
+        <span className="absolute bottom-1 left-1 size-3 border-2 border-r-0 border-t-0 border-brand" />
+        <span className="absolute bottom-1 right-1 size-3 border-2 border-l-0 border-t-0 border-brand" />
+        <div className="qr-matrix size-20 opacity-85" />
+        <span className="absolute flex size-[22px] items-center justify-center rounded bg-brand text-[8px] font-black text-white shadow-[0_2px_4px_rgba(37,99,235,0.4)]">
+          ES
+        </span>
+      </div>
+      <span className="font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-600">✔ SHA-256 VERIFICADO</span>
+    </div>
+  );
+}
+
+function Badge({ className, label, pulse }: { className: string; label: string; pulse: boolean }) {
+  return (
+    <span
+      className={`absolute inset-x-2 bottom-2 flex items-center justify-center gap-[5px] rounded-full px-2 py-[5px] text-[9px] font-extrabold tracking-[0.06em] shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-md ${className}`}
+    >
+      <span className={`size-[5px] rounded-full bg-white ${pulse ? "animate-pulse-dot" : ""}`} />
+      {label}
+    </span>
+  );
+}
+
+/** Carta 5: si hay una 5ª foto de evento la muestra; si no, el ticket. */
+function FifthCard({ images }: { images: Promise<PreloaderImage[]> }) {
+  if (!use(images)[4]) return <TicketFace />;
+  return (
+    <div className="photo-laser relative h-full w-full overflow-hidden rounded">
+      <EventPhoto images={images} index={4} />
+      <Badge className="bg-brand/90 text-white" label="BOLETO DIGITAL" pulse />
+    </div>
+  );
+}
+
 type PreloaderProps = {
+  /** Fotos de los eventos publicados (llegan del servidor); sin ellas se usan las ilustraciones. */
+  images?: Promise<PreloaderImage[]>;
   /** Se llama al llegar a 100%. */
   onFinish?: () => void;
   /** Clases extra para el contenedor (p. ej. el fundido de salida). */
@@ -100,7 +180,7 @@ type PreloaderProps = {
  * Ocupa toda la pantalla por debajo del navbar (top-16), sobre fondo blanco.
  * Inspección: `?t=72` congela el frame, `?loop=1` lo repite.
  */
-export default function Preloader({ onFinish, className = "" }: PreloaderProps) {
+export default function Preloader({ images, onFinish, className = "" }: PreloaderProps) {
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const flourishRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef<HTMLSpanElement>(null);
@@ -224,17 +304,17 @@ export default function Preloader({ onFinish, className = "" }: PreloaderProps) 
             >
               <span className={`tape ${c.tape}`} />
               <div className={`relative h-full w-full overflow-hidden rounded ${c.photo}`}>
-                <span
-                  className={`absolute inset-x-2 bottom-2 flex items-center justify-center gap-[5px] rounded-full px-2 py-[5px] text-[9px] font-extrabold tracking-[0.06em] shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-md ${c.badge}`}
-                >
-                  <span className={`size-[5px] rounded-full bg-white ${c.pulse ? "animate-pulse-dot" : ""}`} />
-                  {c.label}
-                </span>
+                {images && (
+                  <Suspense fallback={null}>
+                    <EventPhoto images={images} index={i} />
+                  </Suspense>
+                )}
+                <Badge className={c.badge} label={c.label} pulse={c.pulse} />
               </div>
             </div>
           ))}
 
-          {/* Carta 5: ticket criptográfico */}
+          {/* Carta 5: 5ª foto de evento, o el ticket si no hay */}
           <div
             ref={(el) => {
               cardRefs.current[4] = el;
@@ -244,25 +324,13 @@ export default function Preloader({ onFinish, className = "" }: PreloaderProps) 
             onMouseLeave={() => hover(null)}
           >
             <span className="tape tape-top" />
-            <div className="flex h-full w-full flex-col items-center justify-between rounded bg-white px-2.5 py-3">
-              <div className="flex items-center gap-[5px] text-[8px] font-extrabold tracking-[0.08em] text-ink">
-                <span className="size-[5px] rounded-full bg-brand" />
-                EVENTSMART PASS
-              </div>
-              <div className="relative my-1.5 flex size-[108px] items-center justify-center rounded-lg border border-brand-border bg-slate-50">
-                <span className="absolute left-1 top-1 size-3 border-2 border-b-0 border-r-0 border-brand" />
-                <span className="absolute right-1 top-1 size-3 border-2 border-b-0 border-l-0 border-brand" />
-                <span className="absolute bottom-1 left-1 size-3 border-2 border-r-0 border-t-0 border-brand" />
-                <span className="absolute bottom-1 right-1 size-3 border-2 border-l-0 border-t-0 border-brand" />
-                <div className="qr-matrix size-20 opacity-85" />
-                <span className="absolute flex size-[22px] items-center justify-center rounded bg-brand text-[8px] font-black text-white shadow-[0_2px_4px_rgba(37,99,235,0.4)]">
-                  ES
-                </span>
-              </div>
-              <span className="font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-600">
-                ✔ SHA-256 VERIFICADO
-              </span>
-            </div>
+            {images ? (
+              <Suspense fallback={<TicketFace />}>
+                <FifthCard images={images} />
+              </Suspense>
+            ) : (
+              <TicketFace />
+            )}
           </div>
         </div>
       </section>

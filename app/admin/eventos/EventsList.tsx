@@ -1,8 +1,11 @@
 "use client";
 
 import Image from "next/image";
+import { categoryInfo } from "@/lib/eventCategories";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { selectEvent } from "../actions";
 import { Badge, Progress, fmt, pct, type Tone } from "../_components/ui";
 import type { EventItem, EventStatus } from "@/lib/types";
 
@@ -108,7 +111,7 @@ export default function EventsList({ events }: { events: EventItem[] }) {
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] font-medium text-muted">
                   <span>📅 {e.dates}</span>
                   <span>📍 {e.venue}</span>
-                  {e.genre && <span>🎵 {e.genre}</span>}
+                  {e.genre && <span>{categoryInfo(e.category)?.icon ?? "🏷"} {e.genre}</span>}
                 </div>
               </div>
 
@@ -127,20 +130,27 @@ export default function EventsList({ events }: { events: EventItem[] }) {
                 <Progress value={p} color={done ? "bg-slate-400" : almostFull ? "bg-amber-500" : "bg-brand"} />
               </div>
 
-              <div className="flex gap-2">
-                {done ? (
+              <div className="flex flex-wrap gap-2">
+                {/* Finalizado: lo útil es revisar cómo fue (reporte y asistentes). "Editar" sigue disponible
+                    para corregir datos o reactivarlo cambiando el estado y las fechas. */}
+                {done && (
                   <>
-                    <ActionButton>Ver Historial</ActionButton>
-                    <ActionButton>Descargar Rep.</ActionButton>
-                  </>
-                ) : (
-                  <>
-                    <Link href={`/admin/eventos/${e.id}/editar`} className={actionCls}>
-                      Editar
-                    </Link>
-                    <ActionButton>Configurar</ActionButton>
+                    <OpenForEvent slug={e.id} href="/admin/reportes" primary>
+                      Ver Reporte
+                    </OpenForEvent>
+                    <OpenForEvent slug={e.id} href="/admin/asistentes">
+                      Asistentes
+                    </OpenForEvent>
                   </>
                 )}
+                <Link
+                  href={`/admin/eventos/${e.id}/editar`}
+                  prefetch={false}
+                  className={actionCls}
+                  title={done ? "Editar o reactivar el evento" : undefined}
+                >
+                  Editar
+                </Link>
               </div>
             </article>
           );
@@ -158,9 +168,25 @@ export default function EventsList({ events }: { events: EventItem[] }) {
 const actionCls =
   "cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] font-bold text-ink transition-colors hover:bg-slate-50";
 
-function ActionButton({ children }: { children: React.ReactNode }) {
+/**
+ * Abre una sección del panel (reporte, asistentes) con este evento ya seleccionado:
+ * primero guarda la selección (cookie del selector de la barra superior) y luego navega.
+ */
+function OpenForEvent({ slug, href, primary = false, children }: { slug: string; href: string; primary?: boolean; children: React.ReactNode }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
   return (
-    <button type="button" className={actionCls}>
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() =>
+        startTransition(async () => {
+          await selectEvent(slug);
+          router.push(href);
+        })
+      }
+      className={`${actionCls} disabled:cursor-wait disabled:opacity-60 ${primary ? "border-brand-border! bg-brand-surface! text-brand! hover:bg-brand-surface/70!" : ""}`}
+    >
       {children}
     </button>
   );

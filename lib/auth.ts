@@ -1,5 +1,6 @@
 import "server-only";
 
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
@@ -22,13 +23,18 @@ const initialsOf = (name: string) =>
 
 /** Usuario en sesión con su perfil, o null. Se memoiza por request. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+  // La sesión depende del request: se marca como dinámico antes de que el cliente de Supabase use Date.now().
+  await connection();
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
   if (!userId) return null;
 
-  const { data: profile } = await supabase.from("profiles").select("full_name, role").eq("id", userId).single();
-  if (!profile) return null;
+  const { data: profile, error } = await supabase.from("profiles").select("full_name, role, active").eq("id", userId).single();
+  // Un error aquí (p. ej. la base sin las columnas de supabase/schema.sql) deja a todos "sin sesión": que quede en el log.
+  if (error) console.error(`[auth] No se pudo leer el perfil ${userId}: ${error.message}`);
+  // Una cuenta desactivada se trata como sin sesión: no entra a ninguna zona privada.
+  if (!profile?.active) return null;
 
   return { id: userId, name: profile.full_name, initials: initialsOf(profile.full_name), role: profile.role as UserRole };
 });

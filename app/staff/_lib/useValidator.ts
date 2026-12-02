@@ -1,27 +1,22 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { TicketValidator, clock } from "@/lib/models";
-import { findTicket, station, tickets, type PassType, type Ticket } from "./tickets";
+import type { ScanRecord, StaffStation, StationOccupancy, Ticket } from "@/lib/types";
+import { findTicket, loadStation, validateTicket } from "../actions";
 
 /* =========================================================
-   Estado de validación del turno: historial, boletos ya usados
-   e incidencias. Vive en memoria del dispositivo.
+   Estado del puesto de control. Cada lectura se valida y se
+   registra en Supabase (access_logs); aquí solo se guarda el
+   historial de la puerta para mostrarlo. Las incidencias del
+   turno viven en memoria del dispositivo.
    ========================================================= */
 
-export type Status = "valid" | "used" | "invalid";
+export type Status = ScanRecord["status"];
 
-export type Validation = {
-  id: number;
-  status: Status;
-  input: string;
-  method: "qr" | "manual";
-  time: string;
-  at: number;
-  ms: number;
-  ticket?: Ticket;
-  /** Para "used": cuándo y dónde se usó por primera vez. */
-  firstUse?: { time: string; gate: string };
+export type Validation = ScanRecord & {
+  /** Tiempo de respuesta en ms (solo en lecturas de este dispositivo). */
+  ms?: number;
 };
 
 export type Incident = {
@@ -32,60 +27,59 @@ export type Incident = {
   time: string;
 };
 
-type Seed = { time: string; code: string; holder: string; pass: PassType | "Desconocido"; status: Status; firstUse?: { time: string; gate: string } };
+let nextLocalId = -1;
 
-// Historial inicial del turno (mismo que en el diseño)
-const seed: Seed[] = [
-  { time: "19:41:50", code: "AA-902", holder: "Camila Morales T.", pass: "VIP Lounge", status: "valid" },
-  { time: "19:41:12", code: "VIP-103", holder: "Ignacio Valenzuela", pass: "VIP Lounge", status: "used", firstUse: { time: "18:42", gate: "Puerta 2" } },
-  { time: "19:40:48", code: "ASDK-001", holder: "Código No Registrado", pass: "Desconocido", status: "invalid" },
-  { time: "19:39:58", code: "AA-095", holder: "Fernanda Lagos P.", pass: "General", status: "valid" },
-  { time: "19:38:28", code: "AA-091", holder: "Rodrigo San Martín", pass: "General", status: "valid" },
-];
-
-const initialHistory: Validation[] = seed.map((s, i) => ({
-  id: -i - 1,
-  status: s.status,
-  input: s.code,
-  method: "qr",
-  time: s.time,
-  at: 0,
-  ms: 120,
-  ticket: findTicket(s.code),
-  firstUse: s.firstUse,
-}));
-
-const initialUsed = new Map<string, { time: string; gate: string }>([
-  ["AA-902", { time: "19:41", gate: station.gate }],
-  ["VIP-103", { time: "18:42", gate: "Puerta 2" }],
-  ["AA-095", { time: "19:39", gate: station.gate }],
-  ["AA-091", { time: "19:38", gate: station.gate }],
-]);
-
-let nextId = 1;
-
-export function useValidator() {
-  const [history, setHistory] = useState<Validation[]>(initialHistory);
-  // Ref (no estado): dos lecturas seguidas del mismo QR deben ver el primer uso al instante
-  const validator = useRef(new TicketValidator(tickets, station.gate, initialUsed));
+/** El componente que lo usa debe montarse con `key={station.gateId}`: al cambiar de puerta el estado arranca limpio. */
+export function useValidator(station: StaffStation) {
+  const { gateId } = station;
+  const [history, setHistory] = useState<Validation[]>([]);
+  const [occupancy, setOccupancy] = useState<StationOccupancy | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
 
+  useEffect(() => {
+    let alive = true;
+    loadStation(gateId)
+      .then((d) => {
+        if (!alive) return;
+        // Lo leído mientras cargaba va primero; se evita duplicar si ya vino en la carga.
+        setHistory((h) => [...h, ...d.history.filter((x) => !h.some((y) => y.id === x.id))]);
+        setOccupancy(d.occupancy);
+      })
+      .catch(() => alive && setLoadError("No se pudo cargar el historial de la puerta."));
+    return () => {
+      alive = false;
+    };
+  }, [gateId]);
+
   const validate = useCallback(
-    (input: string, method: Validation["method"]): Validation => {
-      const result: Validation = { id: nextId++, ...validator.current.validate(input, method) };
-      setHistory((h) => [result, ...h]);
-      return result;
+    async (input: string, method: Validation["method"]): Promise<Validation> => {
+      const start = performance.now();
+      try {
+        const r = await validateTicket(gateId, input, method);
+        const result: Validation = { ...r, ms: Math.max(1, Math.round(performance.now() - start)) };
+        setHistory((h) => [result, ...h]);
+        if (result.status === "valid") setOccupancy((o) => o && { ...o, checkedIn: o.checkedIn + 1 });
+        return result;
+      } catch {
+        // Sin conexión o error del servidor: no se registra nada; se avisa para validar de nuevo.
+        const now = new Date();
+        return { id: nextLocalId--, status: "invalid", reason: "error", input: input.trim(), method, time: clock(now), at: now.getTime() };
+      }
     },
-    [],
+    [gateId],
   );
 
+  const lookup = useCallback((input: string): Promise<Ticket | null> => findTicket(gateId, input), [gateId]);
+
   const reportIncident = useCallback((i: Omit<Incident, "id" | "time">) => {
-    setIncidents((list) => [{ ...i, id: nextId++, time: clock() }, ...list]);
+    setIncidents((list) => [{ ...i, id: nextLocalId--, time: clock() }, ...list]);
   }, []);
 
+  // Los errores de conexión no son lecturas: no se guardan en el historial ni cuentan.
   const stats = TicketValidator.stats(history);
 
-  return { history, validate, incidents, reportIncident, stats };
+  return { station, history, occupancy, loadError, validate, lookup, incidents, reportIncident, stats };
 }
 
 /* ---------- Feedback físico: vibración + tono ---------- */
