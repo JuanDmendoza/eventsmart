@@ -6,7 +6,7 @@ import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
 import { CapacityCard, CapacityGlass } from "@/components/tickets/CapacityCard";
 import MobileTabBar from "@/components/tickets/MobileTabBar";
-import TicketCard, { DownloadIcon, WalletIcon } from "@/components/tickets/TicketCard";
+import TicketCard, { CalendarIcon, DownloadIcon, ticketFile } from "@/components/tickets/TicketCard";
 import TicketTabs from "@/components/tickets/TicketTabs";
 import { daysUntil, getMyTickets } from "@/lib/services/tickets";
 import type { MyTicket } from "@/lib/types";
@@ -84,18 +84,18 @@ async function MisBoletos() {
 
               {/* Acciones + aforo (teléfono) */}
               <div className="mt-4 space-y-2.5 md:hidden">
-                <button
-                  type="button"
+                <a
+                  href={ticketFile(featured.code, "boleto.pdf")}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-ink py-3.5 text-[13px] font-bold text-white transition-colors active:bg-slate-800"
                 >
-                  <WalletIcon /> Guardar en Apple / Google Wallet
-                </button>
-                <button
-                  type="button"
+                  <DownloadIcon /> Descargar Boleto (PDF)
+                </a>
+                <a
+                  href={ticketFile(featured.code, "calendario.ics")}
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-3 text-[13px] font-semibold text-ink transition-colors active:bg-slate-50"
                 >
-                  <DownloadIcon /> Descargar Boleto (PDF)
-                </button>
+                  <CalendarIcon /> Agregar al calendario
+                </a>
                 {capacity && (
                   <div className="pt-2">
                     <CapacityCard capacity={capacity} gate={featured.gate} />
