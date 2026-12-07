@@ -1,12 +1,13 @@
 import "server-only";
 
 import { cache } from "react";
-import { requireRole } from "@/lib/auth";
+import { getSessionUser, requireRole } from "@/lib/auth";
 import { fallbackBackground, type Festival, type TagTone } from "@/components/catalog/festivals";
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
 import { createClient } from "@/lib/supabase/server";
-import type { EventCategory, EventInput, EventItem, EventStatus } from "@/lib/types";
+import { PASS_TYPES } from "@/lib/passes";
+import type { EventCategory, EventInput, EventItem, EventStatus, PassOffer } from "@/lib/types";
 
 const MONTHS_SHORT = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
 const MONTHS_LONG = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -90,7 +91,9 @@ export async function getEventForEdit(slug: string): Promise<EventInput | null> 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("events")
-    .select("id, slug, name, venue, city, genre, category, status, starts_on, ends_on, capacity, image_url")
+    .select(
+      "id, slug, name, venue, city, genre, category, status, starts_on, ends_on, capacity, image_url, description, max_per_user, user_cancellable, passes:event_passes(pass, price, zone)",
+    )
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw new Error(`No se pudo cargar el evento: ${error.message}`);
@@ -109,8 +112,14 @@ export async function getEventForEdit(slug: string): Promise<EventInput | null> 
     endsOn: data.ends_on,
     capacity: data.capacity,
     imageUrl: data.image_url,
+    description: data.description ?? "",
+    maxPerUser: data.max_per_user,
+    userCancellable: data.user_cancellable,
+    passes: sortPasses(data.passes as PassOffer[]),
   };
 }
+
+const sortPasses = (passes: PassOffer[]) => [...passes].sort((a, b) => PASS_TYPES.indexOf(a.pass) - PASS_TYPES.indexOf(b.pass));
 
 /** Alturas del masonry: se reparten en ciclo para que la cuadrícula no quede uniforme. */
 const CARD_HEIGHTS = [300, 230, 220, 180, 330, 260, 290, 240];
@@ -164,3 +173,97 @@ export const getCatalogEvents = cache(async (): Promise<Festival[]> => {
     };
   });
 });
+
+// ---------- Ficha pública del evento ----------
+
+export type PublicEvent = {
+  id: string;
+  slug: string;
+  name: string;
+  venue: string;
+  city: string | null;
+  genre: string | null;
+  category: EventCategory | null;
+  status: EventStatus;
+  /** "24 - 26 Octubre, 2026" */
+  dates: string;
+  startsOn: string;
+  description: string | null;
+  image: string | null;
+  background: string;
+  capacity: number;
+  /** Lugares libres (aforo − boletos vigentes). */
+  available: number;
+  maxPerUser: number;
+  userCancellable: boolean;
+  passes: PassOffer[];
+  /** Si hay boletos a la venta ahora (mismas reglas que public.reserve_tickets). */
+  onSale: boolean;
+  /** Por qué no se puede reservar, para mostrarlo en lugar del formulario. */
+  closedReason: string | null;
+};
+
+/** Datos de quien mira la ficha, para prellenar la reserva. null si no hay sesión. */
+export type Buyer = { name: string; doc: string | null; owned: number };
+
+/** Evento por su slug con sus pases y el aforo disponible, o null si no existe. */
+export async function getPublicEvent(slug: string): Promise<PublicEvent | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select(
+      "id, slug, name, venue, city, genre, category, status, starts_on, ends_on, capacity, image_url, description, max_per_user, user_cancellable, validation_paused, passes:event_passes(pass, price, zone)",
+    )
+    .eq("slug", slug)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo cargar el evento: ${error.message}`);
+  if (!data) return null;
+
+  const { data: stats } = await supabase.from("event_stats").select("reserved").eq("event_id", data.id).maybeSingle();
+  const available = Math.max(0, data.capacity - Number(stats?.reserved ?? 0));
+  const passes = sortPasses(data.passes as PassOffer[]);
+  const category = isEventCategory(data.category ?? "") ? (data.category as EventCategory) : null;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+
+  let closedReason: string | null = null;
+  if (data.status === "done" || data.ends_on < today) closedReason = "Este evento ya finalizó.";
+  else if (data.status === "upcoming") closedReason = "La venta de boletos aún no ha comenzado.";
+  else if (data.validation_paused) closedReason = "La venta está pausada en este momento. Intenta más tarde.";
+  else if (passes.length === 0) closedReason = "Este evento no tiene boletos a la venta en línea. Consulta en taquilla.";
+  else if (available === 0) closedReason = "Boletos agotados.";
+
+  return {
+    id: data.id,
+    slug: data.slug,
+    name: data.name,
+    venue: data.venue,
+    city: canonicalCity(data.city) ?? (data.city?.trim() || null),
+    genre: data.genre,
+    category,
+    status: data.status as EventStatus,
+    dates: formatRange(data.starts_on, data.ends_on),
+    startsOn: data.starts_on,
+    description: data.description,
+    image: data.image_url?.startsWith("https://res.cloudinary.com/") ? data.image_url : null,
+    background: fallbackBackground(category),
+    capacity: data.capacity,
+    available,
+    maxPerUser: data.max_per_user,
+    userCancellable: data.user_cancellable,
+    passes,
+    onSale: closedReason === null,
+    closedReason,
+  };
+}
+
+/** Quien está en sesión y cuántos boletos vigentes tiene ya para el evento. */
+export async function getBuyer(eventId: string): Promise<Buyer | null> {
+  const user = await getSessionUser();
+  if (!user) return null;
+  const supabase = await createClient();
+  const [profile, owned] = await Promise.all([
+    supabase.from("profiles").select("full_name, dni").eq("id", user.id).single(),
+    supabase.from("tickets").select("id", { count: "exact", head: true }).eq("event_id", eventId).eq("owner_id", user.id).neq("status", "Cancelado"),
+  ]);
+  return { name: profile.data?.full_name ?? user.name, doc: profile.data?.dni ?? null, owned: owned.count ?? 0 };
+}

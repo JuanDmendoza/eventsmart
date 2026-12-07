@@ -68,6 +68,24 @@ cross join (values
 where e.slug = 'sunset-2026'
 on conflict (event_id, name) do nothing;
 
+-- ---------- Pases a la venta (precios en COP) y ficha pública ----------
+insert into public.event_passes (event_id, pass, price, zone)
+select e.id, p.pass, p.price, p.zone
+from public.events e
+cross join (values
+  ('General'::pass_type,            180000, 'Acceso General'),
+  ('VIP Lounge'::pass_type,         420000, 'VIP Lounge'),
+  ('VIP Gold'::pass_type,           650000, 'Platea Alta'),
+  ('Fast-Track / Palco'::pass_type, 950000, 'Palcos')
+) as p(pass, price, zone)
+where e.status <> 'done'
+on conflict (event_id, pass) do nothing;
+
+update public.events
+   set description = 'Una experiencia en vivo con artistas nacionales e internacionales, zonas de comida y '
+                  || 'acceso rápido con boleto digital. Presenta tu QR en la puerta asignada.'
+ where description is null and status <> 'done';
+
 -- ---------- 100 boletos ----------
 -- 1–70 Sunset · 71–85 ElectroWave · 86–93 Indie Sounds · 94–100 Neon Summer (finalizado).
 -- Los boletos 1–25 pertenecen a los 5 clientes (5 cada uno); el resto son de asistentes sin cuenta.
