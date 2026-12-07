@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_ONLY_COOKIE, authCookieOptions } from "@/lib/supabase/cookies";
 
 /**
  * Refresca la sesión de Supabase en cada request y hace una verificación optimista:
@@ -10,6 +11,7 @@ const PRIVATE = ["/admin", "/staff", "/mis-boletos"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
+  const sessionOnly = request.cookies.has(SESSION_ONLY_COOKIE);
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -22,7 +24,7 @@ export async function proxy(request: NextRequest) {
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, authCookieOptions(options, sessionOnly)));
         },
       },
     },

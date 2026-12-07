@@ -1,7 +1,9 @@
 "use server";
 
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { homeFor } from "@/lib/auth";
+import { SESSION_ONLY_COOKIE } from "@/lib/supabase/cookies";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
 
@@ -10,15 +12,24 @@ export type AuthState = { error?: string; info?: string } | undefined;
 /** Solo rutas internas, para que `?next=` no sirva de redirección abierta. */
 const safeNext = (value: FormDataEntryValue | null) => {
   const next = typeof value === "string" ? value : "";
-  return next.startsWith("/") && !next.startsWith("//") ? next : null;
+  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : null;
 };
+
+/** Guarda si la sesión debe durar 30 días o solo hasta cerrar el navegador (ver lib/supabase/cookies.ts). */
+async function rememberSession(remember: boolean) {
+  const store = await cookies();
+  if (remember) store.delete(SESSION_ONLY_COOKIE);
+  else store.set(SESSION_ONLY_COOKIE, "1", { path: "/", sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production" });
+}
 
 export async function login(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   if (!email || !password) return { error: "Ingresa tu correo y contraseña." };
 
-  const supabase = await createClient();
+  const remember = formData.get("remember") === "on";
+  await rememberSession(remember);
+  const supabase = await createClient({ sessionOnly: !remember });
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error || !data.user) {
     return { error: error?.code === "email_not_confirmed" ? "Confirma tu correo antes de iniciar sesión." : "Correo o contraseña incorrectos." };
@@ -72,5 +83,28 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
 export async function logout() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  (await cookies()).delete(SESSION_ONLY_COOKIE);
   redirect("/login");
+}
+
+/**
+ * Inicia sesión (o registra) con Google. Requiere activar el proveedor Google en
+ * Supabase → Authentication → Sign In / Providers y agregar
+ * <origen>/auth/callback en Authentication → URL Configuration → Redirect URLs.
+ */
+export async function loginWithGoogle(formData: FormData) {
+  const h = await headers();
+  const origin = h.get("origin") ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+  const next = safeNext(formData.get("next"));
+  const callback = new URL("/auth/callback", origin);
+  if (next) callback.searchParams.set("next", next);
+
+  await rememberSession(true);
+  const supabase = await createClient({ sessionOnly: false });
+  const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: callback.toString() } });
+  if (error || !data.url) {
+    console.error(`[google] No se pudo iniciar el acceso con Google: ${error?.message ?? "sin URL"}`);
+    redirect("/login?error=google");
+  }
+  redirect(data.url);
 }

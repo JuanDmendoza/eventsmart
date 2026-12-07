@@ -99,13 +99,13 @@ export default function RegisterForm() {
           <input type="checkbox" required className="mt-0.5 size-3.5 shrink-0 accent-brand" defaultChecked />
           <span>
             Acepto los{" "}
-            <a href="#" className="font-bold text-brand hover:underline">
+            <Link href="/terminos" target="_blank" className="font-bold text-brand hover:underline">
               Términos de Servicio
-            </a>{" "}
+            </Link>{" "}
             y la{" "}
-            <a href="#" className="font-bold text-brand hover:underline">
+            <Link href="/privacidad" target="_blank" className="font-bold text-brand hover:underline">
               Política de Privacidad
-            </a>{" "}
+            </Link>{" "}
             de EventSmart.
           </span>
         </label>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useFormStatus } from "react-dom";
+import { loginWithGoogle } from "@/app/(auth)/actions";
 
 const inputBase =
   "w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-[13px] text-ink outline-none transition-all placeholder:text-faint focus:border-brand focus:ring-3 focus:ring-brand/12";
@@ -74,11 +76,23 @@ export function PasswordField({ label, icon = icons.lock, iconClass, ...props }:
   );
 }
 
-export function GoogleButton() {
+/** Acceso con Google (OAuth de Supabase). `next`: a dónde volver después, como en el login con correo. */
+export function GoogleButton({ next = "" }: { next?: string }) {
+  return (
+    <form action={loginWithGoogle}>
+      <input type="hidden" name="next" value={next} />
+      <GoogleSubmit />
+    </form>
+  );
+}
+
+function GoogleSubmit() {
+  const { pending } = useFormStatus();
   return (
     <button
-      type="button"
-      className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-slate-200 bg-white py-2.5 text-[13px] font-bold text-ink transition-colors hover:bg-slate-50"
+      type="submit"
+      disabled={pending}
+      className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-slate-200 bg-white py-2.5 text-[13px] font-bold text-ink transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-70"
     >
       <svg viewBox="0 0 48 48" width="17" height="17">
         <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
@@ -86,7 +100,7 @@ export function GoogleButton() {
         <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
         <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
       </svg>
-      Continuar con Google
+      {pending ? "Conectando con Google…" : "Continuar con Google"}
     </button>
   );
 }
