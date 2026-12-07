@@ -5,7 +5,7 @@ import { cache } from "react";
 import { requireRole } from "@/lib/auth";
 import { SELECTED_EVENT_COOKIE } from "@/lib/services/admin-constants";
 import { createClient } from "@/lib/supabase/server";
-import type { AccessType, Attendee, AttendeeStatus, EventStatus, PassType, ValidationStatus } from "@/lib/types";
+import type { AccessType, Attendee, AttendeeStatus, EventStatus, IncidentUrgency, PassType, ValidationStatus } from "@/lib/types";
 
 /* =========================================================
    Datos del panel de administración (Supabase).
@@ -63,13 +63,17 @@ export type AdminEvent = {
   name: string;
   status: EventStatus;
   capacity: number;
+  validation_paused: boolean;
+  starts_on: string;
+  ends_on: string;
+  venue: string;
 };
 
 /** Eventos para el selector del panel: en curso primero, luego próximos, al final los finalizados. */
 export const getEventOptions = cache(async (): Promise<AdminEvent[]> => {
   await requireRole("admin");
   const supabase = await createClient();
-  const { data, error } = await supabase.from("events").select("id, slug, name, status, capacity").order("starts_on");
+  const { data, error } = await supabase.from("events").select("id, slug, name, status, capacity, validation_paused, starts_on, ends_on, venue").order("starts_on");
   if (error) throw new Error(`No se pudieron cargar los eventos: ${error.message}`);
 
   const rank: Record<EventStatus, number> = { live: 0, selling: 1, upcoming: 2, done: 3 };
@@ -233,8 +237,12 @@ type TicketRow = {
   holder_name: string;
   holder_doc: string;
   pass: PassType;
+  zone: string;
+  adult: boolean;
   status: AttendeeStatus;
   issued_at: string;
+  gate: { name: string; zone: string } | null;
+  owner: { email: string | null } | null;
 };
 
 export async function getAttendees(event: AdminEvent) {
@@ -243,7 +251,7 @@ export async function getAttendees(event: AdminEvent) {
   const [tickets, capacity] = await Promise.all([
     supabase
       .from("tickets")
-      .select("code, qr_hash, holder_name, holder_doc, pass, status, issued_at")
+      .select("code, qr_hash, holder_name, holder_doc, pass, zone, adult, status, issued_at, gate:gates(name, zone), owner:profiles(email)")
       .eq("event_id", event.id)
       .order("issued_at", { ascending: false })
       .limit(LOG_LIMIT),
@@ -251,7 +259,7 @@ export async function getAttendees(event: AdminEvent) {
   ]);
   if (tickets.error) throw new Error(`No se pudieron cargar los asistentes: ${tickets.error.message}`);
 
-  const rows = tickets.data as TicketRow[];
+  const rows = tickets.data as unknown as TicketRow[];
   const attendees: Attendee[] = rows.map((t) => ({
     code: t.code,
     hash: `SHA-256 #${t.qr_hash.slice(0, 4).toUpperCase()}`,
@@ -260,6 +268,11 @@ export async function getAttendees(event: AdminEvent) {
     access: accessOf[t.pass],
     issued: formatIssued(t.issued_at),
     status: t.status,
+    pass: t.pass,
+    zone: t.zone,
+    gate: t.gate ? `${t.gate.name} · ${t.gate.zone}` : null,
+    adult: t.adult,
+    ownerEmail: t.owner?.email ?? null,
   }));
 
   const count = (s: AttendeeStatus) => rows.filter((t) => t.status === s).length;
@@ -286,15 +299,62 @@ export type Validation =
   | { kind: "ok"; id: number; name: string; gate: string; qr: string; terminal: string; time: string }
   | { kind: "alert"; id: number; title: string; gate: string; ticket: string; detail: string; time: string };
 
+export type AdminIncident = {
+  id: number;
+  type: string;
+  urgency: IncidentUrgency;
+  notes: string;
+  photos: string[];
+  gate: string;
+  staff: string;
+  /** "24 Oct 2026, 19:41" */
+  at: string;
+  resolved: boolean;
+};
+
+type IncidentRow = {
+  id: number;
+  type: string;
+  urgency: IncidentUrgency;
+  notes: string;
+  photos: string[];
+  resolved: boolean;
+  created_at: string;
+  gate: { name: string } | null;
+  staff: { full_name: string } | null;
+};
+
+const INCIDENT_LIMIT = 30;
+
 export async function getLiveAccess(event: AdminEvent) {
   await requireRole("admin");
   const supabase = await createClient();
-  const [gatesRes, capacity, logs] = await Promise.all([
+  const [gatesRes, capacity, logs, incidentsRes] = await Promise.all([
     supabase.from("gates").select("id, name, zone, terminal").eq("event_id", event.id).order("name"),
     getEventCapacity(event),
     getAccessLogs(event.id),
+    supabase
+      .from("incidents")
+      .select("id, type, urgency, notes, photos, resolved, created_at, gate:gates(name), staff:profiles(full_name)")
+      .eq("event_id", event.id)
+      .order("resolved")
+      .order("created_at", { ascending: false })
+      .limit(INCIDENT_LIMIT),
   ]);
   if (gatesRes.error) throw new Error(`No se pudieron cargar las puertas: ${gatesRes.error.message}`);
+  // Sin la tabla incidents (schema.sql sin aplicar) el monitoreo sigue funcionando; solo falta esa sección.
+  if (incidentsRes.error) console.error(`[admin] No se pudieron cargar las incidencias: ${incidentsRes.error.message}`);
+  const incidents: AdminIncident[] = ((incidentsRes.data ?? []) as unknown as IncidentRow[]).map((r) => ({
+    id: r.id,
+    type: r.type,
+    urgency: r.urgency,
+    notes: r.notes,
+    photos: r.photos ?? [],
+    gate: r.gate?.name ?? "Puerta eliminada",
+    staff: r.staff?.full_name ?? "Operador desconocido",
+    at: formatIssued(r.created_at),
+    resolved: r.resolved,
+  }));
 
   const validTotal = logs.filter((l) => l.result === "valid").length;
 
@@ -355,6 +415,7 @@ export async function getLiveAccess(event: AdminEvent) {
     capacity,
     gates,
     validations,
+    incidents,
     counts: { all: logs.length, ok: validTotal, alert: logs.length - validTotal },
   };
 }
@@ -401,4 +462,131 @@ export async function getReport(event: AdminEvent, requestedDay?: string) {
     gates: gates.map((g) => g.name),
     audit,
   };
+}
+
+// ---------- Puertas ----------
+
+export type AdminGate = { id: string; name: string; zone: string; terminal: string | null; tickets: number; scans: number };
+
+/** Puertas del evento con cuántos boletos tienen asignados y cuántas lecturas registran. */
+export async function getGates(event: AdminEvent): Promise<AdminGate[]> {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const [gates, tickets, logs] = await Promise.all([
+    supabase.from("gates").select("id, name, zone, terminal").eq("event_id", event.id),
+    supabase.from("tickets").select("gate_id").eq("event_id", event.id).not("gate_id", "is", null).limit(LOG_LIMIT),
+    getAccessLogs(event.id),
+  ]);
+  if (gates.error) throw new Error(`No se pudieron cargar las puertas: ${gates.error.message}`);
+  const count = (ids: (string | null)[]) => ids.reduce((m, id) => (id ? m.set(id, (m.get(id) ?? 0) + 1) : m), new Map<string, number>());
+  const byTickets = count(((tickets.data ?? []) as { gate_id: string | null }[]).map((t) => t.gate_id));
+  const byScans = count(logs.map((l) => l.gateId));
+  return (gates.data as Omit<AdminGate, "tickets" | "scans">[])
+    .map((g) => ({ ...g, tickets: byTickets.get(g.id) ?? 0, scans: byScans.get(g.id) ?? 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+}
+
+// ---------- Exportaciones ----------
+
+export type RosterRow = {
+  code: string;
+  holder: string;
+  doc: string;
+  pass: PassType;
+  zone: string;
+  adult: boolean;
+  status: AttendeeStatus;
+  issuedAt: Date;
+  assignedGate: string;
+  ownerEmail: string;
+  /** Primer ingreso válido, si ya entró. */
+  entryAt: Date | null;
+  entryGate: string;
+  entryOperator: string;
+  entryMethod: string;
+};
+
+/** Padrón completo del evento: todos los boletos con su primer ingreso (o la ausencia). */
+export async function getRoster(event: AdminEvent): Promise<RosterRow[]> {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const [tickets, logs] = await Promise.all([
+    supabase
+      .from("tickets")
+      .select("code, holder_name, holder_doc, pass, zone, adult, status, issued_at, gate:gates(name), owner:profiles(email)")
+      .eq("event_id", event.id)
+      .order("holder_name")
+      .limit(LOG_LIMIT),
+    getAccessLogs(event.id),
+  ]);
+  if (tickets.error) throw new Error(`No se pudo cargar el padrón: ${tickets.error.message}`);
+
+  // Los accesos vienen del más reciente al más antiguo: el último que se guarda es el primer ingreso.
+  const firstEntry = new Map<string, AccessLog>();
+  for (const l of logs) if (l.result === "valid" && l.ticketCode) firstEntry.set(l.ticketCode, l);
+
+  type Row = Omit<TicketRow, "qr_hash" | "gate"> & { gate: { name: string } | null };
+  return (tickets.data as unknown as Row[]).map((t) => {
+    const e = firstEntry.get(t.code);
+    return {
+      code: t.code,
+      holder: t.holder_name,
+      doc: t.holder_doc,
+      pass: t.pass,
+      zone: t.zone,
+      adult: t.adult,
+      status: t.status,
+      issuedAt: new Date(t.issued_at),
+      assignedGate: t.gate?.name ?? "",
+      ownerEmail: t.owner?.email ?? "",
+      entryAt: e ? new Date(e.at) : null,
+      entryGate: e?.gateName ?? "",
+      entryOperator: e?.operator ?? "",
+      entryMethod: e ? (e.method === "qr" ? "QR" : "Manual") : "",
+    };
+  });
+}
+
+/** Todas las lecturas válidas del evento, de la más reciente a la más antigua. */
+export async function getCheckins(event: AdminEvent) {
+  await requireRole("admin");
+  const logs = await getAccessLogs(event.id);
+  return logs.filter((l) => l.result === "valid");
+}
+
+// ---------- Mensajes de contacto ----------
+
+export type ContactMessage = {
+  id: number;
+  name: string;
+  email: string;
+  topic: string;
+  ticketCode: string | null;
+  message: string;
+  handled: boolean;
+  at: string;
+  hasAccount: boolean;
+};
+
+export async function getContactMessages(): Promise<ContactMessage[]> {
+  await requireRole("admin");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("contact_messages")
+    .select("id, name, email, topic, ticket_code, message, handled, created_at, user_id")
+    .order("handled")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throw new Error(`No se pudieron cargar los mensajes: ${error.message}`);
+  return (data as { id: number; name: string; email: string; topic: string; ticket_code: string | null; message: string; handled: boolean; created_at: string; user_id: string | null }[]).map((m) => ({
+    id: m.id,
+    name: m.name,
+    email: m.email,
+    topic: m.topic,
+    ticketCode: m.ticket_code,
+    message: m.message,
+    handled: m.handled,
+    at: formatIssued(m.created_at),
+    hasAccount: Boolean(m.user_id),
+  }));
 }

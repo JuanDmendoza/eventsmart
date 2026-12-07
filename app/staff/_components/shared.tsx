@@ -44,6 +44,8 @@ export const statusMeta: Record<
     instruction: (v) =>
       v.reason === "error"
         ? "Sin conexión con el servidor: la lectura NO se registró. Reintenta en unos segundos."
+        : v.reason === "paused"
+          ? "Validación pausada por administración: no permitir ingresos hasta que se reanude."
         : v.reason === "cancelled"
           ? "No permitir ingreso. El boleto fue cancelado: dirigir al asistente a taquilla."
           : "No permitir ingreso. Código no registrado para este evento: verificar con ingreso manual por documento.",
@@ -141,5 +143,14 @@ export function Logo({ small = false }: { small?: boolean }) {
         <span>SMART</span>
       </span>
     </span>
+  );
+}
+
+/** Aviso fijo mientras el admin mantiene la validación del evento en pausa. */
+export function PausedBanner() {
+  return (
+    <p role="alert" className="mb-4 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-[12.5px] font-bold text-rose-700">
+      ⏸ Validación pausada por administración. No se registran ingresos hasta que se reanude.
+    </p>
   );
 }

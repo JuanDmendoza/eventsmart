@@ -1,12 +1,15 @@
 import "server-only";
 
 import { requireRole } from "@/lib/auth";
+import { incidentPhotoPublicId } from "@/lib/cloudinary";
 import { Ticket as TicketModel } from "@/lib/models";
 import { formatRange } from "@/lib/services/events";
 import { createClient } from "@/lib/supabase/server";
 import type {
   AttendeeStatus,
   EventStatus,
+  IncidentReport,
+  IncidentUrgency,
   MyTicket,
   PassType,
   ScanRecord,
@@ -132,6 +135,65 @@ export async function getMyTickets() {
   return { user, active, past, featured, capacity };
 }
 
+export type TicketFile = {
+  code: string;
+  pass: PassType;
+  zone: string;
+  status: AttendeeStatus;
+  holder: string;
+  doc: string;
+  adult: boolean;
+  gate: string | null;
+  event: { name: string; slug: string; venue: string; city: string | null; startsOn: string; endsOn: string; dates: string };
+};
+
+/** Un boleto del usuario en sesión (solo los suyos, también para staff/admin), o null. */
+export async function getMyTicket(code: string): Promise<TicketFile | null> {
+  const user = await requireRole("user", "staff", "admin");
+  if (!/^[A-Z0-9-]{1,40}$/.test(code)) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("tickets")
+    .select("code, pass, zone, status, holder_name, holder_doc, adult, gate:gates(name, zone), event:events(name, slug, venue, city, starts_on, ends_on)")
+    .eq("code", code)
+    .eq("owner_id", user.id)
+    .maybeSingle();
+  if (error) throw new Error(`No se pudo cargar el boleto: ${error.message}`);
+  if (!data) return null;
+
+  const r = data as unknown as {
+    code: string;
+    pass: PassType;
+    zone: string;
+    status: AttendeeStatus;
+    holder_name: string;
+    holder_doc: string;
+    adult: boolean;
+    gate: GateRef;
+    event: { name: string; slug: string; venue: string; city: string | null; starts_on: string; ends_on: string } | null;
+  };
+  if (!r.event) return null;
+  return {
+    code: r.code,
+    pass: r.pass,
+    zone: r.zone,
+    status: r.status,
+    holder: r.holder_name,
+    doc: r.holder_doc,
+    adult: r.adult,
+    gate: gateLabel(r.gate),
+    event: {
+      name: r.event.name,
+      slug: r.event.slug,
+      venue: r.event.venue,
+      city: r.event.city,
+      startsOn: r.event.starts_on,
+      endsOn: r.event.ends_on,
+      dates: formatRange(r.event.starts_on, r.event.ends_on),
+    },
+  };
+}
+
 // ---------- Staff: puestos de control ----------
 
 type EventWithGates = {
@@ -251,10 +313,38 @@ async function firstUses(supabase: Awaited<ReturnType<typeof createClient>>, tic
 }
 
 async function getGate(supabase: Awaited<ReturnType<typeof createClient>>, gateId: string) {
-  const { data, error } = await supabase.from("gates").select("id, event_id").eq("id", gateId).maybeSingle();
+  const { data, error } = await supabase.from("gates").select("id, event_id, event:events(validation_paused)").eq("id", gateId).maybeSingle();
   if (error) throw new Error(`No se pudo cargar la puerta: ${error.message}`);
   if (!data) throw new Error("La puerta seleccionada ya no existe.");
-  return data as { id: string; event_id: string };
+  const row = data as unknown as { id: string; event_id: string; event: { validation_paused: boolean } | null };
+  return { id: row.id, event_id: row.event_id, paused: Boolean(row.event?.validation_paused) };
+}
+
+/** Horas hacia atrás que cuenta como "este turno" en la lista de incidencias del staff. */
+const SHIFT_HOURS = 12;
+
+type IncidentRow = { id: number; type: string; urgency: IncidentUrgency; notes: string; photos: string[]; created_at: string };
+
+const toIncident = (r: IncidentRow): IncidentReport => ({
+  id: r.id,
+  type: r.type,
+  urgency: r.urgency,
+  notes: r.notes,
+  photos: r.photos ?? [],
+  time: clockOf(r.created_at),
+});
+
+/** Incidencias que el operador reportó en esta puerta durante el turno. */
+async function shiftIncidents(supabase: Awaited<ReturnType<typeof createClient>>, gateId: string, staffId: string) {
+  const since = new Date(Date.now() - SHIFT_HOURS * 3_600_000).toISOString();
+  const { data } = await supabase
+    .from("incidents")
+    .select("id, type, urgency, notes, photos, created_at")
+    .eq("gate_id", gateId)
+    .eq("staff_id", staffId)
+    .gte("created_at", since)
+    .order("created_at", { ascending: false });
+  return ((data ?? []) as IncidentRow[]).map(toIncident);
 }
 
 async function getOccupancy(supabase: Awaited<ReturnType<typeof createClient>>, eventId: string): Promise<StationOccupancy> {
@@ -276,11 +366,11 @@ type LogRow = {
 
 /** Últimas lecturas de la puerta y el aforo del evento. */
 export async function getStationData(gateId: string) {
-  await requireRole("staff", "admin");
+  const user = await requireRole("staff", "admin");
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);
 
-  const [logs, occupancy] = await Promise.all([
+  const [logs, occupancy, incidents] = await Promise.all([
     supabase
       .from("access_logs")
       .select(`id, input, method, result, scanned_at, ticket_id, ticket:tickets(${TICKET_COLS})`)
@@ -288,6 +378,7 @@ export async function getStationData(gateId: string) {
       .order("scanned_at", { ascending: false })
       .limit(HISTORY_LIMIT),
     getOccupancy(supabase, gate.event_id),
+    shiftIncidents(supabase, gateId, user.id),
   ]);
   if (logs.error) throw new Error(`No se pudo cargar el historial: ${logs.error.message}`);
 
@@ -306,7 +397,7 @@ export async function getStationData(gateId: string) {
     firstUse: r.ticket_id ? used.get(r.ticket_id) : undefined,
   }));
 
-  return { history, occupancy };
+  return { history, occupancy, incidents, paused: gate.paused };
 }
 
 /** Busca un boleto del evento de la puerta sin registrar el ingreso (vista previa del ingreso manual). */
@@ -327,6 +418,13 @@ export async function validateAtGate(gateId: string, input: string, method: "qr"
   const user = await requireRole("staff", "admin");
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);
+
+  // Validación pausada por el admin: no se busca ni se registra nada.
+  if (gate.paused) {
+    const now = new Date();
+    return { id: -now.getTime(), status: "invalid", reason: "paused", input: input.trim(), method, time: clockOf(now.toISOString()), at: now.getTime() };
+  }
+
   const ticket = await findEventTicket(supabase, gate.event_id, input);
 
   let status: ValidationStatus;
@@ -375,4 +473,33 @@ export async function validateAtGate(gateId: string, input: string, method: "qr"
     ticket: ticket ? toTicket(ticket) : undefined,
     firstUse,
   };
+}
+
+// ---------- Staff: incidencias ----------
+
+const URGENCIES: IncidentUrgency[] = ["Baja", "Media", "Alta", "Crítica"];
+const MAX_PHOTOS = 3;
+
+export type IncidentInput = { type: string; urgency: IncidentUrgency; notes: string; photos: string[] };
+
+/** Registra una incidencia en la puerta, a nombre del operador en sesión. */
+export async function reportIncident(gateId: string, input: IncidentInput): Promise<IncidentReport> {
+  const user = await requireRole("staff", "admin");
+  const type = String(input?.type ?? "").trim().slice(0, 80);
+  const notes = String(input?.notes ?? "").trim().slice(0, 1000);
+  const photos = Array.isArray(input?.photos) ? input.photos : [];
+  if (!type) throw new Error("Elige el tipo de incidencia.");
+  if (!URGENCIES.includes(input?.urgency)) throw new Error("Urgencia inválida.");
+  // Solo fotos subidas a nuestra carpeta de Cloudinary.
+  if (photos.length > MAX_PHOTOS || photos.some((p) => !incidentPhotoPublicId(p))) throw new Error("Las fotos adjuntas no son válidas.");
+
+  const supabase = await createClient();
+  const gate = await getGate(supabase, gateId);
+  const { data, error } = await supabase
+    .from("incidents")
+    .insert({ event_id: gate.event_id, gate_id: gate.id, staff_id: user.id, type, urgency: input.urgency, notes, photos })
+    .select("id, type, urgency, notes, photos, created_at")
+    .single();
+  if (error) throw new Error(`No se pudo registrar la incidencia: ${error.message}`);
+  return toIncident(data as IncidentRow);
 }

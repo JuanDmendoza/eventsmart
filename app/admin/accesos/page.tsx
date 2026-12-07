@@ -1,13 +1,17 @@
+import { Suspense } from "react";
 import { getLiveAccess, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, Card, EmptyState, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
+import { IncidentsList, PauseToggle } from "./AccessControls";
 import ValidationFeed from "./ValidationFeed";
+import Loading from "../loading";
 
-export default async function AdminAccesos() {
+async function AccesosContent() {
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 
-  const { capacity, gates, validations, counts } = await getLiveAccess(event);
+  const { capacity, gates, validations, incidents, counts } = await getLiveAccess(event);
   const activeGates = gates.filter((g) => g.scans + g.rejected > 0).length;
+  const openIncidents = incidents.filter((i) => !i.resolved).length;
 
   return (
     <>
@@ -17,11 +21,17 @@ export default async function AdminAccesos() {
         subtitle="Supervisión de puntos de control, operadores y flujo de asistentes en cada puerta de ingreso."
         actions={
           <>
-            <Button>⚙ Configurar Puertas</Button>
-            <Button variant="danger">⏸ Pausar Validación Global</Button>
+            <Button href="/admin/accesos/puertas">⚙ Configurar Puertas</Button>
+            <PauseToggle key={event.id} eventId={event.id} eventName={event.name} paused={event.validation_paused} />
           </>
         }
       />
+
+      {event.validation_paused && (
+        <p role="alert" className="mb-5 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-[13px] font-bold text-rose-700">
+          ⏸ La validación de este evento está en pausa: ninguna puerta registra ingresos.
+        </p>
+      )}
 
       <div className="mb-6 grid gap-4 md:grid-cols-3">
         <Kpi
@@ -111,11 +121,31 @@ export default async function AdminAccesos() {
         )}
       </section>
 
+      <Card className="mb-6">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-[16px] font-extrabold text-ink">Incidencias Reportadas por el Staff</h3>
+            <p className="mt-0.5 text-[12px] text-muted">Alertas enviadas desde los puestos de control, con evidencia fotográfica.</p>
+          </div>
+          {openIncidents > 0 ? <Badge tone="amber" dot>{openIncidents} sin resolver</Badge> : <Badge tone="green">Todo resuelto</Badge>}
+        </div>
+        <IncidentsList incidents={incidents} />
+      </Card>
+
       <Card>
         <div id="registro">
           <ValidationFeed key={event.id} validations={validations} counts={counts} />
         </div>
       </Card>
     </>
+  );
+}
+
+// Los datos se leen por request: van detrás de <Suspense> para que la navegación sea instantánea.
+export default function AdminAccesos() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <AccesosContent />
+    </Suspense>
   );
 }

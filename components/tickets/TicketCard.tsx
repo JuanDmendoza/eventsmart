@@ -22,12 +22,15 @@ export const DownloadIcon = () => (
   </svg>
 );
 
-export const WalletIcon = () => (
+export const CalendarIcon = () => (
   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2">
-    <rect x="2" y="5" width="20" height="15" rx="2" />
-    <path d="M16 12h2M2 9h20" />
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4M8 2v4M3 10h18" />
   </svg>
 );
+
+/** Descargas de un boleto (servidas por app/mis-boletos/[code]/[archivo]/route.ts). */
+export const ticketFile = (code: string, file: "boleto.pdf" | "calendario.ics") => `/mis-boletos/${encodeURIComponent(code)}/${file}`;
 
 function Info({
   label,
@@ -104,18 +107,18 @@ export default function TicketCard({ ticket: t, when }: { ticket: MyTicket; when
         </div>
 
         <div className="mt-6 hidden flex-wrap gap-3 md:flex">
-          <button
-            type="button"
+          <a
+            href={ticketFile(t.code, "boleto.pdf")}
             className="flex cursor-pointer items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-[12.5px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] transition-all hover:-translate-y-px hover:bg-brand-dark"
           >
             <DownloadIcon /> Descargar Boleto (PDF)
-          </button>
-          <button
-            type="button"
+          </a>
+          <a
+            href={ticketFile(t.code, "calendario.ics")}
             className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[12.5px] font-bold text-ink transition-colors hover:bg-slate-50"
           >
-            <WalletIcon /> Guardar en Apple / Google Wallet
-          </button>
+            <CalendarIcon /> Agregar al calendario
+          </a>
         </div>
       </div>
 

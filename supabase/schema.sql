@@ -243,11 +243,91 @@ create policy tickets_staff_update on public.tickets for update
 create policy tickets_admin on public.tickets for all
   using (app_role() = 'admin') with check (app_role() = 'admin');
 
+-- La política de arriba deja al staff actualizar filas de tickets, pero RLS no limita columnas:
+-- con su sesión podría llamar a la API y cambiar el dueño, el documento o devolver un boleto
+-- "Ingresado" a "Confirmado" (reingreso). Este trigger solo le permite el paso Confirmado → Ingresado.
+-- El admin y las conexiones sin sesión (SQL Editor, service role) no se restringen.
+create or replace function public.guard_staff_ticket_update() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if auth.uid() is null or app_role() = 'admin' then
+    return new;
+  end if;
+  if old.status <> 'Confirmado' or new.status <> 'Ingresado'
+     or (to_jsonb(new) - 'status') is distinct from (to_jsonb(old) - 'status') then
+    raise exception 'El staff solo puede marcar como ingresado un boleto confirmado.'
+      using errcode = 'insufficient_privilege';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists before_ticket_staff_update on public.tickets;
+create trigger before_ticket_staff_update
+  before update on public.tickets
+  for each row execute function public.guard_staff_ticket_update();
+
 -- access_logs: solo staff/admin; el staff solo registra a su nombre.
 create policy logs_select on public.access_logs for select
   using (app_role() in ('staff', 'admin'));
 create policy logs_insert on public.access_logs for insert
   with check (app_role() in ('staff', 'admin') and staff_id = auth.uid());
+
+-- ---------- Pausa de validación ----------
+-- El admin puede detener todas las validaciones de un evento (p. ej. una emergencia en el recinto).
+alter table public.events add column if not exists validation_paused boolean not null default false;
+
+-- ---------- Incidencias reportadas por el staff ----------
+create table if not exists public.incidents (
+  id         bigint generated always as identity primary key,
+  event_id   uuid not null references public.events (id) on delete cascade,
+  gate_id    uuid references public.gates (id) on delete set null,
+  staff_id   uuid not null references public.profiles (id) on delete restrict,
+  type       text not null check (char_length(type) between 1 and 80),
+  urgency    text not null check (urgency in ('Baja', 'Media', 'Alta', 'Crítica')),
+  notes      text not null default '' check (char_length(notes) <= 1000),
+  photos     text[] not null default '{}' check (cardinality(photos) <= 3), -- URLs de Cloudinary (eventsmart/incidents)
+  resolved   boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists incidents_event_idx on public.incidents (event_id, created_at desc);
+
+alter table public.incidents enable row level security;
+drop policy if exists incidents_select on public.incidents;
+drop policy if exists incidents_insert on public.incidents;
+drop policy if exists incidents_admin_update on public.incidents;
+create policy incidents_select on public.incidents for select
+  using (app_role() in ('staff', 'admin'));
+-- El staff solo reporta a su nombre y no puede marcarla como resuelta.
+create policy incidents_insert on public.incidents for insert
+  with check (app_role() in ('staff', 'admin') and staff_id = auth.uid() and not resolved);
+create policy incidents_admin_update on public.incidents for update
+  using (app_role() = 'admin') with check (app_role() = 'admin');
+
+-- ---------- Mensajes del formulario de contacto ----------
+create table if not exists public.contact_messages (
+  id          bigint generated always as identity primary key,
+  user_id     uuid references public.profiles (id) on delete set null,
+  name        text not null check (char_length(name) between 1 and 120),
+  email       text not null check (char_length(email) between 3 and 254),
+  topic       text not null check (char_length(topic) between 1 and 80),
+  ticket_code text check (char_length(ticket_code) <= 40),
+  message     text not null check (char_length(message) between 1 and 4000),
+  handled     boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+create index if not exists contact_messages_time_idx on public.contact_messages (created_at desc);
+
+alter table public.contact_messages enable row level security;
+drop policy if exists contact_insert on public.contact_messages;
+drop policy if exists contact_admin_select on public.contact_messages;
+drop policy if exists contact_admin_update on public.contact_messages;
+-- Cualquiera puede escribir (también sin cuenta), pero no a nombre de otro usuario ni ya "atendido".
+create policy contact_insert on public.contact_messages for insert to anon, authenticated
+  with check ((user_id is null or user_id = auth.uid()) and not handled);
+create policy contact_admin_select on public.contact_messages for select
+  using (app_role() = 'admin');
+create policy contact_admin_update on public.contact_messages for update
+  using (app_role() = 'admin') with check (app_role() = 'admin');
 
 -- ---------- Imágenes de eventos ----------
 -- Se guardan en Cloudinary (ver lib/cloudinary.ts); aquí solo queda la URL en events.image_url.

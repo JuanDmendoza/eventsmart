@@ -12,6 +12,7 @@ export type RoleResult = { error?: string };
 /** Cambia el rol de un usuario. Un admin no puede cambiarse el suyo (evita quedarse sin acceso al panel). */
 export async function updateUserRole(userId: string, role: UserRole): Promise<RoleResult> {
   const me = await requireRole("admin");
+  if (typeof userId !== "string") return { error: "Solicitud inválida." };
   if (!ROLES.includes(role)) return { error: "Rol inválido." };
   if (userId === me.id) return { error: "No puedes cambiar tu propio rol." };
 
@@ -31,6 +32,8 @@ export async function updateUserRole(userId: string, role: UserRole): Promise<Ro
  */
 export async function setUserActive(userId: string, active: boolean): Promise<RoleResult> {
   const me = await requireRole("admin");
+  // Los argumentos llegan del navegador: "false" (texto) sería verdadero y haría lo contrario.
+  if (typeof userId !== "string" || typeof active !== "boolean") return { error: "Solicitud inválida." };
   if (userId === me.id) return { error: "No puedes desactivar tu propia cuenta." };
 
   const supabase = await createClient();

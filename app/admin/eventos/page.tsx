@@ -1,10 +1,12 @@
+import { Suspense } from "react";
 import { requireRole } from "@/lib/auth";
 import { getAdminEvents } from "@/lib/services/events";
 import Link from "next/link";
 import { PageHeader } from "../_components/ui";
 import EventsList from "./EventsList";
+import Loading from "./loading";
 
-export default async function AdminEventos() {
+async function EventosContent() {
   await requireRole("admin");
   const events = await getAdminEvents();
 
@@ -25,5 +27,14 @@ export default async function AdminEventos() {
       />
       <EventsList events={events} />
     </>
+  );
+}
+
+// La sesión y los datos se leen por request: van detrás de <Suspense> para que la navegación sea instantánea.
+export default function AdminEventos() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <EventosContent />
+    </Suspense>
   );
 }

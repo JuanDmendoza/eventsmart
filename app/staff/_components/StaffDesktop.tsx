@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { feedback, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { Logo, PassBadge, StationSelect, StatusTag, statusMeta } from "./shared";
+import { Logo, PassBadge, PausedBanner, StationSelect, StatusTag, statusMeta } from "./shared";
 import type { StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -124,6 +124,7 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
 
         {/* Columna derecha: resultado + historial */}
         <div className="min-w-0 space-y-5">
+          {v.paused && <PausedBanner />}
           <div className="grid grid-cols-3 gap-3">
             {(["valid", "used", "invalid"] as Status[]).map((s) => {
               const m = statusMeta[s];
@@ -230,7 +231,7 @@ function BigResult({ r }: { r: Validation }) {
               {r.method === "qr" ? "QR" : "MANUAL"}
             </span>
             <p className="mt-1 text-[26px] font-extrabold leading-none">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
             </p>
             <p className="mt-1 text-[12.5px] font-semibold text-white/85">{t ? `${t.pass === "General" ? "Entrada General" : t.pass} ${t.code}` : m.sub}</p>
           </div>

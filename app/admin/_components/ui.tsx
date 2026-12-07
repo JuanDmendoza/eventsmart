@@ -106,14 +106,26 @@ export function Badge({ tone = "gray", children, dot = false }: { tone?: Tone; c
   );
 }
 
+/**
+ * Botón del panel. Con `href` es un enlace (p. ej. una descarga servida por un route handler,
+ * por eso es un <a> y no un <Link>: no se debe prefetchear ni navegar en el cliente).
+ */
 export function Button({
   children,
   variant = "outline",
   className = "",
+  href,
+  onClick,
+  disabled,
+  title,
 }: {
   children: React.ReactNode;
   variant?: "primary" | "outline" | "danger" | "success" | "dark";
   className?: string;
+  href?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  title?: string;
 }) {
   const styles = {
     primary: "bg-brand text-white hover:bg-brand-dark shadow-[0_4px_12px_rgba(37,99,235,0.25)]",
@@ -122,13 +134,64 @@ export function Button({
     success: "bg-emerald-600 text-white hover:bg-emerald-700",
     dark: "bg-slate-800 text-white hover:bg-ink",
   };
+  const cls = `flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-[12.5px] font-bold transition-colors disabled:cursor-wait disabled:opacity-60 ${styles[variant]} ${className}`;
+  if (href) {
+    return (
+      <a href={href} className={cls} title={title}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <button
-      type="button"
-      className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-[12.5px] font-bold transition-colors ${styles[variant]} ${className}`}
-    >
+    <button type="button" onClick={onClick} disabled={disabled} title={title} className={cls}>
       {children}
     </button>
+  );
+}
+
+/** Ventana modal. Solo para componentes de cliente (recibe el callback `onClose`). */
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className={`w-full ${wide ? "max-w-2xl" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white p-6 shadow-xl`}>
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <h2 className="text-[17px] font-extrabold text-ink">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="cursor-pointer text-[20px] leading-none text-faint hover:text-ink">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export const inputCls =
+  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-faint focus:border-brand focus:ring-3 focus:ring-brand/12";
+
+export function FormField({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[12px] font-bold text-ink">{label}</span>
+      {children}
+      {error ? <span className="mt-1 block text-[11.5px] font-semibold text-rose-600">{error}</span> : hint && <span className="mt-1 block text-[11.5px] text-faint">{hint}</span>}
+    </label>
+  );
+}
+
+export function FormError({ children }: { children?: React.ReactNode }) {
+  if (!children) return null;
+  return (
+    <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-[12.5px] font-semibold text-rose-600">
+      {children}
+    </p>
   );
 }
 

@@ -1,4 +1,7 @@
+import "server-only";
+
 import { cache } from "react";
+import { requireRole } from "@/lib/auth";
 import { fallbackBackground, type Festival, type TagTone } from "@/components/catalog/festivals";
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
@@ -62,6 +65,7 @@ function toEventItem(row: EventRow, reserved: number): EventItem {
 
 /** Eventos del panel de administración, con su aforo reservado. Los finalizados van al final. */
 export async function getAdminEvents(): Promise<EventItem[]> {
+  await requireRole("admin");
   const supabase = await createClient();
 
   const [events, stats] = await Promise.all([
@@ -82,6 +86,7 @@ export async function getAdminEvents(): Promise<EventItem[]> {
 
 /** Un evento con todos sus campos editables, o null si no existe. */
 export async function getEventForEdit(slug: string): Promise<EventInput | null> {
+  await requireRole("admin");
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("events")

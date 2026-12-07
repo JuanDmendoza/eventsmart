@@ -63,6 +63,13 @@ export type Attendee = {
   access: AccessType;
   issued: string;
   status: AttendeeStatus;
+  pass: PassType;
+  zone: string;
+  /** "Puerta 1 · Acceso General Norte", o null si no tiene puerta asignada. */
+  gate: string | null;
+  adult: boolean;
+  /** Correo de la cuenta dueña del boleto, si tiene. */
+  ownerEmail: string | null;
 };
 
 export type Ticket = {
@@ -81,8 +88,8 @@ export type ValidationStatus = "valid" | "used" | "invalid";
 export type ScanRecord = {
   id: number;
   status: ValidationStatus;
-  /** Por qué un boleto existente se rechaza ("invalid"), o si falló la conexión. */
-  reason?: "cancelled" | "error";
+  /** Por qué se rechaza: boleto cancelado, falla de conexión o validación pausada por el admin. */
+  reason?: "cancelled" | "error" | "paused";
   input: string;
   method: "qr" | "manual";
   /** Hora local "HH:MM:SS". */
@@ -105,6 +112,19 @@ export type StaffStation = {
 };
 
 export type StationOccupancy = { checkedIn: number; reserved: number; capacity: number };
+
+export type IncidentUrgency = "Baja" | "Media" | "Alta" | "Crítica";
+
+/** Incidencia reportada por el staff en una puerta. */
+export type IncidentReport = {
+  id: number;
+  type: string;
+  urgency: IncidentUrgency;
+  notes: string;
+  photos: string[];
+  /** Hora local "HH:MM:SS". */
+  time: string;
+};
 
 /** Boleto del cliente en sesión, con su evento. */
 export type MyTicket = {

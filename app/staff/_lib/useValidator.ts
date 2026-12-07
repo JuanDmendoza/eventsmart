@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { TicketValidator, clock } from "@/lib/models";
-import type { ScanRecord, StaffStation, StationOccupancy, Ticket } from "@/lib/types";
-import { findTicket, loadStation, validateTicket } from "../actions";
+import type { IncidentReport, ScanRecord, StaffStation, StationOccupancy, Ticket } from "@/lib/types";
+import { uploadImage } from "@/lib/uploadImage";
+import { findTicket, loadStation, sendIncident, signIncidentPhoto, validateTicket } from "../actions";
 
 /* =========================================================
    Estado del puesto de control. Cada lectura se valida y se
-   registra en Supabase (access_logs); aquí solo se guarda el
-   historial de la puerta para mostrarlo. Las incidencias del
-   turno viven en memoria del dispositivo.
+   registra en Supabase (access_logs) y las incidencias quedan
+   en la tabla incidents; aquí solo se guarda lo que se muestra.
    ========================================================= */
 
 export type Status = ScanRecord["status"];
@@ -19,13 +19,9 @@ export type Validation = ScanRecord & {
   ms?: number;
 };
 
-export type Incident = {
-  id: number;
-  type: string;
-  urgency: "Baja" | "Media" | "Alta" | "Crítica";
-  notes: string;
-  time: string;
-};
+export type Incident = IncidentReport;
+
+export type NewIncident = { type: string; urgency: Incident["urgency"]; notes: string; files: File[] };
 
 let nextLocalId = -1;
 
@@ -36,6 +32,8 @@ export function useValidator(station: StaffStation) {
   const [occupancy, setOccupancy] = useState<StationOccupancy | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  // Validación detenida por el admin para todo el evento.
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -45,6 +43,8 @@ export function useValidator(station: StaffStation) {
         // Lo leído mientras cargaba va primero; se evita duplicar si ya vino en la carga.
         setHistory((h) => [...h, ...d.history.filter((x) => !h.some((y) => y.id === x.id))]);
         setOccupancy(d.occupancy);
+        setIncidents((list) => [...list, ...d.incidents.filter((x) => !list.some((y) => y.id === x.id))]);
+        setPaused(d.paused);
       })
       .catch(() => alive && setLoadError("No se pudo cargar el historial de la puerta."));
     return () => {
@@ -58,6 +58,9 @@ export function useValidator(station: StaffStation) {
       try {
         const r = await validateTicket(gateId, input, method);
         const result: Validation = { ...r, ms: Math.max(1, Math.round(performance.now() - start)) };
+        // Con la validación en pausa no se registró nada: no va al historial.
+        setPaused(result.reason === "paused");
+        if (result.reason === "paused") return result;
         setHistory((h) => [result, ...h]);
         if (result.status === "valid") setOccupancy((o) => o && { ...o, checkedIn: o.checkedIn + 1 });
         return result;
@@ -72,14 +75,27 @@ export function useValidator(station: StaffStation) {
 
   const lookup = useCallback((input: string): Promise<Ticket | null> => findTicket(gateId, input), [gateId]);
 
-  const reportIncident = useCallback((i: Omit<Incident, "id" | "time">) => {
-    setIncidents((list) => [{ ...i, id: nextLocalId--, time: clock() }, ...list]);
-  }, []);
+  /** Sube las fotos (si hay) y registra la incidencia. Lanza un Error con mensaje legible si falla. */
+  const reportIncident = useCallback(
+    async ({ files, ...i }: NewIncident) => {
+      let photos: string[];
+      try {
+        photos = await Promise.all(files.map((f) => uploadImage(f, signIncidentPhoto)));
+      } catch (err) {
+        throw new Error(`No se pudieron subir las fotos: ${err instanceof Error ? err.message : "error desconocido"}`);
+      }
+      const res = await sendIncident(gateId, { ...i, photos });
+      if (!res.incident) throw new Error(res.error ?? "No se pudo registrar la incidencia.");
+      const saved = res.incident;
+      setIncidents((list) => [saved, ...list]);
+    },
+    [gateId],
+  );
 
   // Los errores de conexión no son lecturas: no se guardan en el historial ni cuentan.
   const stats = TicketValidator.stats(history);
 
-  return { station, history, occupancy, loadError, validate, lookup, incidents, reportIncident, stats };
+  return { station, history, occupancy, loadError, validate, lookup, incidents, reportIncident, stats, paused };
 }
 
 /* ---------- Feedback físico: vibración + tono ---------- */

@@ -63,6 +63,17 @@ const items = [
     ),
   },
   {
+    href: "/admin/mensajes",
+    title: "Mensajes",
+    subtitle: "Formulario de contacto",
+    icon: (
+      <>
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+        <path d="m22 6-10 7L2 6" />
+      </>
+    ),
+  },
+  {
     href: "/admin/reportes",
     title: "Reportes",
     subtitle: "Exportación y balances",
@@ -233,7 +244,7 @@ export function AdminTopBarFallback() {
 function TopBarView({ pathname, events, selected }: { pathname: string | null; events?: NavEvent[]; selected?: string }) {
   const current = items.find((i) => isActive(pathname, i.href)) ?? items[0];
   // El selector de festival no aplica a las secciones que no dependen de un evento.
-  const hidePicker = current.href === "/admin/eventos" || current.href === "/admin/usuarios";
+  const hidePicker = current.href === "/admin/eventos" || current.href === "/admin/usuarios" || current.href === "/admin/mensajes";
   const showGate = current.href === "/admin/accesos" || current.href === "/admin/reportes";
 
   return (
