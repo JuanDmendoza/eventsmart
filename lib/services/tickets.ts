@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { incidentPhotoPublicId } from "@/lib/cloudinary";
 import { Ticket as TicketModel } from "@/lib/models";
 import { formatRange } from "@/lib/services/events";
+import { readTicketQr, ticketQrPayload } from "@/lib/ticketQr";
 import { createClient } from "@/lib/supabase/server";
 import type {
   AttendeeStatus,
@@ -61,6 +62,7 @@ type MyTicketRow = {
     starts_on: string;
     ends_on: string;
     capacity: number;
+    user_cancellable: boolean;
   };
 };
 
@@ -80,7 +82,7 @@ export async function getMyTickets() {
   const { data, error } = await supabase
     .from("tickets")
     .select(
-      "code, pass, zone, status, holder_name, holder_doc, gate:gates(name, zone, terminal), event:events(id, name, venue, city, status, starts_on, ends_on, capacity)",
+      "code, pass, zone, status, holder_name, holder_doc, gate:gates(name, zone, terminal), event:events(id, name, venue, city, status, starts_on, ends_on, capacity, user_cancellable)",
     )
     .eq("owner_id", user.id);
   if (error) throw new Error(`No se pudieron cargar tus boletos: ${error.message}`);
@@ -89,6 +91,7 @@ export async function getMyTickets() {
     .filter((r) => r.event)
     .map((r) => ({
       code: r.code,
+      qr: ticketQrPayload(r.code),
       pass: r.pass,
       zone: r.zone,
       status: r.status,
@@ -106,6 +109,13 @@ export async function getMyTickets() {
         dates: formatRange(r.event.starts_on, r.event.ends_on),
         capacity: r.event.capacity,
       },
+      // Mismas reglas que public.cancel_my_ticket (la base vuelve a comprobarlas).
+      cancellable:
+        r.status === "Confirmado" &&
+        r.event.user_cancellable &&
+        r.event.status !== "live" &&
+        r.event.status !== "done" &&
+        daysUntil(r.event.starts_on) > 0,
     }));
 
   const isActive = (t: MyTicket) => t.event.status !== "done" && t.status !== "Cancelado";
@@ -137,6 +147,8 @@ export async function getMyTickets() {
 
 export type TicketFile = {
   code: string;
+  /** Contenido firmado del QR (ver lib/ticketQr.ts). */
+  qr: string;
   pass: PassType;
   zone: string;
   status: AttendeeStatus;
@@ -175,6 +187,7 @@ export async function getMyTicket(code: string): Promise<TicketFile | null> {
   if (!r.event) return null;
   return {
     code: r.code,
+    qr: ticketQrPayload(r.code),
     pass: r.pass,
     zone: r.zone,
     status: r.status,
@@ -388,7 +401,14 @@ export async function getStationData(gateId: string) {
   const history: ScanRecord[] = rows.map((r) => ({
     id: r.id,
     status: r.result,
-    reason: r.result === "invalid" && r.ticket?.status === "Cancelado" ? "cancelled" : undefined,
+    reason:
+      r.result !== "invalid"
+        ? undefined
+        : r.ticket?.status === "Cancelado"
+          ? "cancelled"
+          : !r.ticket && (readTicketQr(r.input).kind === "forged" || (r.method === "qr" && readTicketQr(r.input).kind === "plain"))
+            ? "forged"
+            : undefined,
     input: r.input,
     method: r.method,
     time: clockOf(r.scanned_at),
@@ -405,7 +425,9 @@ export async function lookupTicket(gateId: string, input: string): Promise<Ticke
   await requireRole("staff", "admin");
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);
-  const t = await findEventTicket(supabase, gate.event_id, input);
+  const qr = readTicketQr(input);
+  if (qr.kind === "forged") return null;
+  const t = await findEventTicket(supabase, gate.event_id, qr.kind === "signed" ? qr.code : input);
   return t ? toTicket(t) : null;
 }
 
@@ -425,11 +447,18 @@ export async function validateAtGate(gateId: string, input: string, method: "qr"
     return { id: -now.getTime(), status: "invalid", reason: "paused", input: input.trim(), method, time: clockOf(now.toISOString()), at: now.getTime() };
   }
 
-  const ticket = await findEventTicket(supabase, gate.event_id, input);
+  // Un QR de EventSmart solo vale con firma válida; la cámara solo acepta QR de EventSmart.
+  // Lo tecleado (código o documento) se busca tal cual: el staff ve el titular y su documento.
+  const qr = readTicketQr(input);
+  const forged = qr.kind === "forged" || (qr.kind === "plain" && method === "qr");
+  const ticket = forged ? null : await findEventTicket(supabase, gate.event_id, qr.kind === "signed" ? qr.code : input);
 
   let status: ValidationStatus;
   let reason: ScanRecord["reason"];
-  if (!ticket) status = "invalid";
+  if (forged) {
+    status = "invalid";
+    reason = "forged";
+  } else if (!ticket) status = "invalid";
   else if (ticket.status === "Cancelado") {
     status = "invalid";
     reason = "cancelled";

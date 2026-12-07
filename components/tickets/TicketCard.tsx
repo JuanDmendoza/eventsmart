@@ -1,4 +1,5 @@
 import type { MyTicket } from "@/lib/types";
+import CancelTicketButton from "./CancelTicketButton";
 import QrCode, { ScanFrame } from "./QrCode";
 
 /* =========================================================
@@ -119,6 +120,7 @@ export default function TicketCard({ ticket: t, when }: { ticket: MyTicket; when
           >
             <CalendarIcon /> Agregar al calendario
           </a>
+          {t.cancellable && <CancelTicketButton code={t.code} className="px-2 py-2.5 text-[12.5px]" />}
         </div>
       </div>
 
@@ -135,7 +137,7 @@ export default function TicketCard({ ticket: t, when }: { ticket: MyTicket; when
         </p>
         <ScanFrame className="w-full max-w-[200px]">
           <div className="rounded-xl bg-white p-4 shadow-[0_6px_18px_-6px_rgba(15,23,42,0.18)]">
-            <QrCode seed={t.code} className="aspect-square w-full" />
+            <QrCode payload={t.qr} label={t.code} className="aspect-square w-full" />
             <p className="mt-3 flex items-center justify-center gap-1.5 text-[10px] font-bold text-emerald-600 max-md:hidden">
               <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" />
               {t.terminal ? `Terminal ${t.terminal}` : "Listo para escanear"}
