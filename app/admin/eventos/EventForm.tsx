@@ -5,6 +5,7 @@ import { startTransition, useActionState, useCallback, useRef, useState } from "
 import { COLOMBIA_CITIES } from "@/lib/colombiaCities";
 import { CATEGORY_GROUPS, EVENT_CATEGORIES, categoryInfo, type CategoryGroup } from "@/lib/eventCategories";
 import { MAX_IMAGE_BYTES, validateImage } from "@/lib/storage";
+import { uploadImage } from "@/lib/uploadImage";
 import type { EventInput, EventStatus } from "@/lib/types";
 import { Card } from "../_components/ui";
 import { discardImage, saveEvent, signImageUpload } from "./actions";
@@ -48,18 +49,6 @@ function Field({ label, error, hint, children }: { label: string; error?: string
       )}
     </label>
   );
-}
-
-/** Sube la imagen directo a Cloudinary con una firma emitida por el servidor; devuelve su URL https. */
-async function uploadToCloudinary(file: File): Promise<string> {
-  const { uploadUrl, fields } = await signImageUpload();
-  const body = new FormData();
-  for (const [k, v] of Object.entries(fields)) body.append(k, v);
-  body.append("file", file);
-  const res = await fetch(uploadUrl, { method: "POST", body });
-  const json = (await res.json().catch(() => null)) as { secure_url?: string; error?: { message?: string } } | null;
-  if (!res.ok || !json?.secure_url) throw new Error(json?.error?.message ?? `Cloudinary respondió ${res.status}`);
-  return json.secure_url;
 }
 
 export default function EventForm({ initial }: { initial?: EventInput }) {
@@ -124,7 +113,7 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
         discardUnsavedUpload();
         setUploading(true);
         try {
-          finalUrl = await uploadToCloudinary(file);
+          finalUrl = await uploadImage(file, signImageUpload);
         } catch (err) {
           setImageError(`No se pudo subir la imagen: ${err instanceof Error ? err.message : "error desconocido"}`);
           return;

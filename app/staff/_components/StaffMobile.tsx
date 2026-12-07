@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Ticket as TicketModel, normalize } from "@/lib/models";
 import type { Ticket } from "@/lib/types";
-import { feedback, type Incident, type Status, type useValidator, type Validation } from "../_lib/useValidator";
+import { validateImage } from "@/lib/storage";
+import { feedback, type Incident, type NewIncident, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { Logo, PassBadge, StationSelect, StatusTag, formatDoc, initials, statusMeta } from "./shared";
+import { Logo, PassBadge, PausedBanner, StationSelect, StatusTag, formatDoc, initials, statusMeta } from "./shared";
 import type { Operator, StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -53,6 +54,7 @@ export default function StaffMobile({ v, operator, stations, onStationChange }: 
       </header>
 
       <main className="flex-1 px-4 pb-28 pt-4">
+        {v.paused && <PausedBanner />}
         {tab === "scan" && <ScanTab v={v} onReport={report} onManual={() => setTab("manual")} onHistory={() => setTab("history")} />}
         {tab === "manual" && <ManualTab v={v} onReport={report} />}
         {tab === "history" && <HistoryTab v={v} />}
@@ -63,10 +65,7 @@ export default function StaffMobile({ v, operator, stations, onStationChange }: 
             incidents={v.incidents}
             gateName={v.station.gateName}
             operator={operator}
-            onSubmit={(i) => {
-              v.reportIncident(i);
-              setIncidentPreset(null);
-            }}
+            onSubmit={v.reportIncident}
             onCancel={() => setTab("scan")}
           />
         )}
@@ -192,7 +191,7 @@ export function ResultCard({ r }: { r: Validation }) {
           <span className="flex size-10 items-center justify-center rounded-full bg-white/25 text-xl font-black">{m.icon}</span>
           <div>
             <p className="text-[17px] font-extrabold leading-tight">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "cancelled" ? "BOLETO CANCELADO" : m.title}
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : m.title}
             </p>
             <p className="text-[11.5px] font-semibold text-white/85">{t ? `${t.pass} • ${t.code}` : m.sub}</p>
           </div>
@@ -495,6 +494,7 @@ const INCIDENT_TYPES = [
   "Altercado en fila",
 ];
 const URGENCIES: Incident["urgency"][] = ["Baja", "Media", "Alta", "Crítica"];
+const MAX_PHOTOS = 3;
 
 function IncidentTab({
   preset,
@@ -508,14 +508,23 @@ function IncidentTab({
   incidents: Incident[];
   gateName: string;
   operator: Operator;
-  onSubmit: (i: Omit<Incident, "id" | "time">) => void;
+  onSubmit: (i: NewIncident) => Promise<void>;
   onCancel: () => void;
 }) {
   const [type, setType] = useState(preset ?? INCIDENT_TYPES[0]);
   const [urgency, setUrgency] = useState<Incident["urgency"]>(preset ? "Alta" : "Media");
   const [notes, setNotes] = useState("");
-  const [files, setFiles] = useState(0);
+  const [files, setFiles] = useState<File[]>([]);
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pickFiles = (list: FileList | null) => {
+    const picked = [...(list ?? [])].slice(0, MAX_PHOTOS);
+    const bad = picked.map(validateImage).find(Boolean);
+    setError(bad ?? (list && list.length > MAX_PHOTOS ? `Máximo ${MAX_PHOTOS} fotos.` : null));
+    if (!bad) setFiles(picked);
+  };
 
   const urgencyStyle = (u: Incident["urgency"]) =>
     urgency !== u
@@ -529,12 +538,22 @@ function IncidentTab({
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSubmit({ type, urgency, notes });
-        setNotes("");
-        setFiles(0);
-        setSent(true);
+        if (sending) return;
+        setSending(true);
+        setError(null);
+        setSent(false);
+        try {
+          await onSubmit({ type, urgency, notes, files });
+          setNotes("");
+          setFiles([]);
+          setSent(true);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "No se pudo registrar la incidencia.");
+        } finally {
+          setSending(false);
+        }
       }}
     >
       <div className="flex items-center justify-between">
@@ -546,7 +565,12 @@ function IncidentTab({
 
       {sent && (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12.5px] font-bold text-emerald-700">
-          ✓ Incidencia registrada en este turno.
+          ✓ Incidencia registrada y enviada al panel de administración.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12.5px] font-bold text-rose-600">
+          {error}
         </p>
       )}
 
@@ -599,12 +623,26 @@ function IncidentTab({
       </label>
 
       <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white py-3 text-[12.5px] font-bold text-muted active:bg-slate-50">
-        📷 {files ? `${files} foto(s) adjunta(s)` : "Tomar o subir evidencia"}
-        <input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => setFiles(e.target.files?.length ?? 0)} />
+        📷 {files.length ? `${files.length} foto(s) adjunta(s)` : `Tomar o subir evidencia (máx. ${MAX_PHOTOS})`}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          capture="environment"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            pickFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
       </label>
 
-      <button type="submit" className="w-full cursor-pointer rounded-xl bg-rose-500 py-4 text-[14px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(244,63,94,0.5)] active:bg-rose-600">
-        ⚠ Emitir Alerta a Seguridad
+      <button
+        type="submit"
+        disabled={sending}
+        className="w-full cursor-pointer rounded-xl bg-rose-500 py-4 text-[14px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(244,63,94,0.5)] active:bg-rose-600 disabled:cursor-wait disabled:opacity-70"
+      >
+        {sending ? (files.length ? "Subiendo fotos…" : "Enviando…") : "⚠ Emitir Alerta a Seguridad"}
       </button>
       <button type="button" onClick={onCancel} className="w-full cursor-pointer py-2 text-[12.5px] font-bold text-brand">
         ← Cancelar y volver al escáner
@@ -621,6 +659,7 @@ function IncidentTab({
               </div>
               <p className="text-[11px] text-muted">
                 Urgencia {i.urgency}
+                {i.photos.length > 0 && ` • ${i.photos.length} foto(s)`}
                 {i.notes && ` • ${i.notes}`}
               </p>
             </div>
