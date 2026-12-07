@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Badge, Card, Pagination, TableShell, fmt, type Tone } from "../_components/ui";
+import { useState, useTransition } from "react";
+import { Badge, Button, Card, Modal, Pagination, TableShell, fmt, type Tone } from "../_components/ui";
 import type { AccessType, Attendee, AttendeeStatus } from "@/lib/types";
+import { setTicketCancelled } from "./actions";
 
 type Filter = "all" | AttendeeStatus;
 type Totals = { all: number; pending: number; checkedIn: number; cancelled: number };
@@ -15,7 +16,10 @@ export default function AttendeesTable({ eventName, attendees, totals }: { event
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  // Se guarda el código (no el objeto): tras cancelar, el detalle muestra los datos ya actualizados.
+  const [detail, setDetail] = useState<string | null>(null);
   const query = q.trim().toLowerCase();
+  const selected = attendees.find((a) => a.code === detail);
 
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: "all", label: "Todos", count: totals.all },
@@ -116,6 +120,8 @@ export default function AttendeesTable({ eventName, attendees, totals }: { event
                     <button
                       type="button"
                       title="Ver detalles"
+                      aria-label={`Ver detalles de ${a.code}`}
+                      onClick={() => setDetail(a.code)}
                       className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-slate-100 text-muted transition-colors hover:bg-brand-surface hover:text-brand"
                     >
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2">
@@ -155,6 +161,72 @@ export default function AttendeesTable({ eventName, attendees, totals }: { event
           }
         />
       </Card>
+
+      {selected && <AttendeeDetail attendee={selected} onClose={() => setDetail(null)} />}
     </>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-[10px] font-extrabold tracking-[0.06em] text-faint">{label}</dt>
+      <dd className="mt-0.5 text-[13px] font-bold text-ink">{children}</dd>
+    </div>
+  );
+}
+
+function AttendeeDetail({ attendee: a, onClose }: { attendee: Attendee; onClose: () => void }) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = () => {
+    const cancel = a.status === "Confirmado";
+    const msg = cancel
+      ? `¿Cancelar el boleto ${a.code} de ${a.name}? No podrá ingresar y se libera su cupo.`
+      : `¿Reactivar el boleto ${a.code}? Volverá a ser válido para ingresar.`;
+    if (!window.confirm(msg)) return;
+    startTransition(async () => {
+      setError(null);
+      const res = await setTicketCancelled(a.code, cancel);
+      if (res.error) setError(res.error);
+    });
+  };
+
+  return (
+    <Modal title={`Boleto ${a.code}`} onClose={onClose} wide>
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+        <Row label="TITULAR">{a.name}</Row>
+        <Row label="DOCUMENTO">
+          <span className="font-mono">{a.doc}</span>
+        </Row>
+        <Row label="PASE">{a.pass}</Row>
+        <Row label="ZONA">{a.zone}</Row>
+        <Row label="PUERTA">{a.gate ?? "Por asignar"}</Row>
+        <Row label="EDAD">{a.adult ? "Mayor de edad (+18)" : "Menor de edad"}</Row>
+        <Row label="CUENTA">{a.ownerEmail ?? "Sin cuenta (venta en taquilla)"}</Row>
+        <Row label="EMITIDO">{a.issued}</Row>
+        <Row label="HUELLA QR">
+          <span className="font-mono text-[12px]">{a.hash}</span>
+        </Row>
+        <Row label="ESTADO">
+          <Badge tone={a.status === "Ingresado" ? "green" : a.status === "Confirmado" ? "blue" : "red"} dot={a.status === "Ingresado"}>
+            {a.status}
+          </Badge>
+        </Row>
+      </dl>
+
+      {error && <p className="mt-3 text-[12px] font-semibold text-rose-600">{error}</p>}
+      {a.status === "Ingresado" && <p className="mt-3 text-[12px] text-muted">El titular ya ingresó: el boleto no se puede cancelar.</p>}
+
+      <div className="mt-5 flex justify-end gap-2.5">
+        <Button onClick={onClose}>Cerrar</Button>
+        {a.status !== "Ingresado" && (
+          <Button variant={a.status === "Confirmado" ? "danger" : "success"} onClick={toggle} disabled={pending}>
+            {pending ? "Guardando…" : a.status === "Confirmado" ? "Cancelar boleto" : "Reactivar boleto"}
+          </Button>
+        )}
+      </div>
+    </Modal>
   );
 }

@@ -1,12 +1,15 @@
-import { getAttendees, getSelectedEvent } from "@/lib/services/admin";
+import { Suspense } from "react";
+import { getAttendees, getGates, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, EmptyState, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
 import AttendeesTable from "./AttendeesTable";
+import NewReservation from "./NewReservation";
+import Loading from "../loading";
 
-export default async function AdminAsistentes() {
+async function AsistentesContent() {
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 
-  const { attendees, totals, capacity } = await getAttendees(event);
+  const [{ attendees, totals, capacity }, gates] = await Promise.all([getAttendees(event), getGates(event)]);
   const issuedPct = pct(capacity.reserved, capacity.max);
   const remaining = Math.max(0, capacity.max - capacity.reserved);
   const checkedPct = pct(capacity.checkedIn, capacity.reserved);
@@ -19,8 +22,17 @@ export default async function AdminAsistentes() {
         subtitle="Supervisa el padrón oficial de tickets emitidos, verificación de identidad y estado de ingreso en tiempo real."
         actions={
           <>
-            <Button>⤓ Exportar Lista (.csv / .xlsx)</Button>
-            <Button variant="primary">＋ Nueva Reserva</Button>
+            <Button href="/admin/exportar/asistentes.csv">⤓ Exportar CSV</Button>
+            <Button href="/admin/exportar/asistentes.xlsx">⤓ Exportar Excel (.xlsx)</Button>
+            <NewReservation
+              key={event.id}
+              eventId={event.id}
+              eventName={event.name}
+              gates={gates.map(({ id, name, zone }) => ({ id, name, zone }))}
+              disabledReason={
+                event.status === "done" ? "El evento ya finalizó." : capacity.reserved >= capacity.max ? "El evento alcanzó su aforo máximo." : undefined
+              }
+            />
           </>
         }
       />
@@ -43,5 +55,14 @@ export default async function AdminAsistentes() {
       {/* key: al cambiar de evento se reinician filtros y página */}
       <AttendeesTable key={event.id} eventName={event.name} attendees={attendees} totals={totals} />
     </>
+  );
+}
+
+// Los datos se leen por request: van detrás de <Suspense> para que la navegación sea instantánea.
+export default function AdminAsistentes() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <AsistentesContent />
+    </Suspense>
   );
 }

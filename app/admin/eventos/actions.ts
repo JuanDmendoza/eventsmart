@@ -105,6 +105,7 @@ export async function signImageUpload(): Promise<SignedUpload> {
 /** Borra una imagen subida que no llegó a guardarse en ningún evento. */
 export async function discardImage(url: string) {
   await requireRole("admin");
+  if (typeof url !== "string") return;
   const publicId = eventImagePublicId(url);
   if (!publicId) return;
   // Si algún evento ya la usa, no se toca.

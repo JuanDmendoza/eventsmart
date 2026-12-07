@@ -12,10 +12,13 @@ export class Attendee {
     readonly access: AccessType,
     readonly issued: string,
     private _status: AttendeeStatus,
+    /** Pase, zona, puerta, mayoría de edad y cuenta dueña. */
+    readonly details: Pick<AttendeeData, "pass" | "zone" | "gate" | "adult" | "ownerEmail">,
   ) {}
 
   static from(a: AttendeeData): Attendee {
-    return new Attendee(a.code, a.hash, a.name, a.doc, a.access, a.issued, a.status);
+    const { pass, zone, gate, adult, ownerEmail } = a;
+    return new Attendee(a.code, a.hash, a.name, a.doc, a.access, a.issued, a.status, { pass, zone, gate, adult, ownerEmail });
   }
 
   get status(): AttendeeStatus {
@@ -43,6 +46,6 @@ export class Attendee {
   }
 
   toJSON(): AttendeeData {
-    return { code: this.code, hash: this.hash, name: this.name, doc: this.doc, access: this.access, issued: this.issued, status: this._status };
+    return { code: this.code, hash: this.hash, name: this.name, doc: this.doc, access: this.access, issued: this.issued, status: this._status, ...this.details };
   }
 }

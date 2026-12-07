@@ -1,21 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useActionState, useState } from "react";
+import { sendContactMessage } from "@/app/(public)/contacto/actions";
 import { contactTopics } from "./contactData";
 
 const input =
   "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-[13px] text-ink outline-none transition-all placeholder:text-faint focus:border-brand focus:ring-3 focus:ring-brand/12";
 
+const FieldError = ({ children }: { children?: string }) => (children ? <span className="mt-1 block text-[11.5px] font-semibold text-rose-600">{children}</span> : null);
+
 export default function ContactForm() {
-  const [sent, setSent] = useState(false);
+  // Cada "Enviar otro mensaje" monta un formulario nuevo, sin el estado del envío anterior.
+  const [round, setRound] = useState(0);
+  return <Form key={round} onReset={() => setRound((r) => r + 1)} />;
+}
 
-  // Sin backend aún: solo simula el envío.
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setSent(true);
-  }
+function Form({ onReset }: { onReset: () => void }) {
+  const [state, action, sending] = useActionState(sendContactMessage, undefined);
+  const f = state?.fields ?? {};
 
-  if (sent) {
+  if (state?.sent) {
     return (
       <div className="flex flex-col items-center rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-12 text-center">
         <span className="flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
@@ -25,7 +29,7 @@ export default function ContactForm() {
         </span>
         <h3 className="mt-4 text-lg font-extrabold text-ink">¡Mensaje enviado!</h3>
         <p className="mt-1 max-w-[320px] text-[13px] text-muted">Te responderemos al correo que indicaste en menos de 24 horas.</p>
-        <button type="button" onClick={() => setSent(false)} className="mt-5 cursor-pointer text-[13px] font-bold text-brand hover:underline">
+        <button type="button" onClick={onReset} className="mt-5 cursor-pointer text-[13px] font-bold text-brand hover:underline">
           Enviar otro mensaje
         </button>
       </div>
@@ -33,15 +37,34 @@ export default function ContactForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <form
+      // Envío manual: con action={…} React vacía el formulario y se perdería lo escrito si hay un error.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => action(fd));
+      }}
+      className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+    >
+      {state?.error && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-[12.5px] font-semibold text-rose-600">
+          {state.error}
+        </p>
+      )}
+
+      {/* Trampa para bots: invisible y fuera del orden de tabulación. */}
+      <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px] size-px opacity-0" />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1.5 block text-[12px] font-bold text-ink">Nombre completo</span>
-          <input name="name" required placeholder="Tu nombre" className={input} />
+          <input name="name" required maxLength={120} placeholder="Tu nombre" className={input} />
+          <FieldError>{f.name}</FieldError>
         </label>
         <label className="block">
           <span className="mb-1.5 block text-[12px] font-bold text-ink">Correo electrónico</span>
-          <input name="email" type="email" required placeholder="tu@correo.com" className={input} />
+          <input name="email" type="email" required maxLength={254} placeholder="tu@correo.com" className={input} />
+          <FieldError>{f.email}</FieldError>
         </label>
       </div>
 
@@ -58,19 +81,22 @@ export default function ContactForm() {
         <span className="mb-1.5 block text-[12px] font-bold text-ink">
           Código de boleto <span className="font-medium text-faint">(opcional)</span>
         </span>
-        <input name="ticket" placeholder="TKT-00000" className={`${input} font-mono`} />
+        <input name="ticket" maxLength={40} placeholder="TKT-00000" className={`${input} font-mono`} />
+        <FieldError>{f.ticket}</FieldError>
       </label>
 
       <label className="block">
         <span className="mb-1.5 block text-[12px] font-bold text-ink">Mensaje</span>
-        <textarea name="message" required rows={5} placeholder="Cuéntanos cómo podemos ayudarte…" className={`${input} resize-none`} />
+        <textarea name="message" required maxLength={4000} rows={5} placeholder="Cuéntanos cómo podemos ayudarte…" className={`${input} resize-none`} />
+        <FieldError>{f.message}</FieldError>
       </label>
 
       <button
         type="submit"
-        className="w-full cursor-pointer rounded-lg bg-brand py-3 text-[13px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] transition-all hover:-translate-y-px hover:bg-brand-dark"
+        disabled={sending}
+        className="w-full cursor-pointer rounded-lg bg-brand py-3 text-[13px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] transition-all hover:-translate-y-px hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70"
       >
-        Enviar mensaje
+        {sending ? "Enviando…" : "Enviar mensaje"}
       </button>
     </form>
   );

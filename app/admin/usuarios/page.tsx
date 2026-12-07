@@ -1,12 +1,14 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth";
 import { getAdminUsers } from "@/lib/services/users";
 import { Badge, Kpi, PageHeader, fmt } from "../_components/ui";
 import UsersTable from "./UsersTable";
+import Loading from "../loading";
 
 export const metadata: Metadata = { title: "Gestión de usuarios · EventSmart" };
 
-export default async function AdminUsuarios() {
+async function UsuariosContent() {
   const me = await requireRole("admin");
   const users = await getAdminUsers();
 
@@ -39,5 +41,14 @@ export default async function AdminUsuarios() {
 
       <UsersTable users={users} meId={me.id} />
     </>
+  );
+}
+
+// La sesión y los datos se leen por request: van detrás de <Suspense> para que la navegación sea instantánea.
+export default function AdminUsuarios() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <UsuariosContent />
+    </Suspense>
   );
 }

@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { formatDayLong, getReport, getSelectedEvent } from "@/lib/services/admin";
 import { HourlyBars } from "../_components/charts";
 import { Button, Card, EmptyState, PageHeader, TableShell, fmt, pct } from "../_components/ui";
+import Loading from "../loading";
 
-export default async function AdminReportes({ searchParams }: PageProps<"/admin/reportes">) {
+async function ReportesContent({ searchParams }: Pick<PageProps<"/admin/reportes">, "searchParams">) {
   const { dia } = await searchParams;
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
@@ -51,9 +53,9 @@ export default async function AdminReportes({ searchParams }: PageProps<"/admin/
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
               Detalle fila por fila con 100% de asistentes, diferenciando ingresos efectivos, ausencias, cédulas y marcas de tiempo exactas.
             </p>
-            <p className="mt-2 text-[11px] font-semibold text-muted">📄 ~2.4 MB • {fmt(registered)} registros • Fórmulas y tablas dinámicas</p>
+            <p className="mt-2 text-[11px] font-semibold text-muted">📄 {fmt(registered)} boletos vigentes • Una fila por boleto, con hora y puerta de ingreso</p>
           </div>
-          <Button variant="success" className="mt-4 w-full py-3">
+          <Button href="/admin/exportar/asistentes.xlsx" variant="success" className="mt-4 w-full py-3">
             ⤓ Descargar Archivo Excel (.xlsx)
           </Button>
         </Card>
@@ -75,9 +77,9 @@ export default async function AdminReportes({ searchParams }: PageProps<"/admin/
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
               Resumen gerencial con gráficos consolidados de ocupación, curvas de horas de mayor congestión y totales generales listos para directiva.
             </p>
-            <p className="mt-2 text-[11px] font-semibold text-muted">🗎 Formato A4 • 8 páginas • Gráficos vectoriales de alta resolución</p>
+            <p className="mt-2 text-[11px] font-semibold text-muted">🗎 Formato A4 • Indicadores, curva horaria y auditoría {day ? `del ${formatDayLong(day)}` : "del evento"}</p>
           </div>
-          <Button variant="dark" className="mt-4 w-full py-3">
+          <Button href={`/admin/exportar/informe.pdf${day ? `?dia=${day}` : ""}`} variant="dark" className="mt-4 w-full py-3">
             ⤓ Descargar Informe PDF
           </Button>
         </Card>
@@ -183,5 +185,14 @@ export default async function AdminReportes({ searchParams }: PageProps<"/admin/
         </TableShell>
       </Card>
     </>
+  );
+}
+
+// Los datos se leen por request: van detrás de <Suspense> para que la navegación sea instantánea.
+export default function AdminReportes({ searchParams }: PageProps<"/admin/reportes">) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ReportesContent searchParams={searchParams} />
+    </Suspense>
   );
 }

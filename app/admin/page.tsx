@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import { FlowLegend, FlowLineChart } from "./_components/charts";
 import { formatDayLong, getDashboard, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, Card, CardTitle, EmptyState, Kpi, Pagination, PageHeader, Progress, TableShell, fmt, pct } from "./_components/ui";
+import Loading from "./loading";
 
-export default async function AdminDashboard() {
+async function DashboardContent() {
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 
@@ -86,8 +88,12 @@ export default async function AdminDashboard() {
           subtitle="Registro auditado de accesos por molinete y operador"
           right={
             <div className="flex gap-2">
-              <Button className="border-emerald-200! text-emerald-700!">📊 Descargar Excel (.xlsx)</Button>
-              <Button className="border-rose-200! text-rose-600!">📄 Descargar PDF</Button>
+              <Button href="/admin/exportar/checkins.xlsx" className="border-emerald-200! text-emerald-700!">
+                📊 Descargar Excel (.xlsx)
+              </Button>
+              <Button href="/admin/exportar/checkins.pdf" className="border-rose-200! text-rose-600!">
+                📄 Descargar PDF
+              </Button>
             </div>
           }
         />
@@ -139,5 +145,14 @@ export default async function AdminDashboard() {
         />
       </Card>
     </>
+  );
+}
+
+// Los datos se leen por request: van detrás de <Suspense> para que la navegación sea instantánea.
+export default function AdminDashboard() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <DashboardContent />
+    </Suspense>
   );
 }
