@@ -42,6 +42,16 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 /** Ruta de inicio según el rol. */
 export const homeFor = (role: UserRole) => (role === "admin" ? "/admin" : role === "staff" ? "/staff" : "/mis-boletos");
 
+/**
+ * Destino tras iniciar sesión: `next` si cae dentro de la zona del rol (un cliente no va a /admin)
+ * o es una página de cualquier cuenta (ficha de un evento, perfil, nueva contraseña); si no, el inicio del rol.
+ */
+export const afterLogin = (role: UserRole, next: string | null) => {
+  const home = homeFor(role);
+  const shared = next && (next.startsWith("/eventos/") || next === "/perfil" || next === "/restablecer");
+  return next && (next.startsWith(home) || home === "/admin" || shared) ? next : home;
+};
+
 /** Exige uno de los roles indicados; si no, redirige al login o al inicio del usuario. */
 export async function requireRole(...roles: UserRole[]): Promise<SessionUser> {
   const user = await getSessionUser();
