@@ -231,7 +231,7 @@ function BigResult({ r }: { r: Validation }) {
               {r.method === "qr" ? "QR" : "MANUAL"}
             </span>
             <p className="mt-1 text-[26px] font-extrabold leading-none">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
             </p>
             <p className="mt-1 text-[12.5px] font-semibold text-white/85">{t ? `${t.pass === "General" ? "Entrada General" : t.pass} ${t.code}` : m.sub}</p>
           </div>

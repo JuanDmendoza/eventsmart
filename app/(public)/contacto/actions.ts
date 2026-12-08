@@ -1,11 +1,23 @@
 "use server";
 
+import { createHash } from "node:crypto";
+import { headers } from "next/headers";
 import { contactTopics } from "@/components/contact/contactData";
 import { createClient } from "@/lib/supabase/server";
 
 export type ContactState = { error?: string; sent?: boolean; fields?: Partial<Record<"name" | "email" | "message" | "ticket", string>> } | undefined;
 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
+
+/**
+ * Hash de la IP de quien envía, para el límite de envíos por IP de la base. Solo se guarda el hash.
+ * En producción detrás de un proxy (Vercel, Cloudflare) la IP real llega en x-forwarded-for.
+ */
+async function clientIpHash() {
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
+  return ip ? createHash("sha256").update(`eventsmart-contacto:${ip}`).digest("hex") : null;
+}
 
 /** Guarda el mensaje para que el equipo lo atienda desde el panel (Admin → Mensajes). */
 export async function sendContactMessage(_prev: ContactState, fd: FormData): Promise<ContactState> {
@@ -30,8 +42,12 @@ export async function sendContactMessage(_prev: ContactState, fd: FormData): Pro
 
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
-  const { error } = await supabase.from("contact_messages").insert({ ...input, user_id: data?.claims?.sub ?? null });
+  const { error } = await supabase
+    .from("contact_messages")
+    .insert({ ...input, user_id: data?.claims?.sub ?? null, ip_hash: await clientIpHash() });
   if (error) {
+    // P0001: límite de envíos (public.limit_contact_messages); el mensaje ya es para el usuario.
+    if (error.code === "P0001") return { error: error.message };
     console.error(`[contacto] No se pudo guardar el mensaje: ${error.message}`);
     return { error: "No pudimos enviar tu mensaje. Intenta de nuevo en unos minutos." };
   }

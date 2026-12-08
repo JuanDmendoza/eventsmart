@@ -48,6 +48,8 @@ export const statusMeta: Record<
           ? "Validación pausada por administración: no permitir ingresos hasta que se reanude."
         : v.reason === "cancelled"
           ? "No permitir ingreso. El boleto fue cancelado: dirigir al asistente a taquilla."
+        : v.reason === "forged"
+          ? "QR no auténtico (firma inválida o QR antiguo). No permitir ingreso con este QR: pedir que lo abra de nuevo en Mis Boletos o validar por documento."
           : "No permitir ingreso. Código no registrado para este evento: verificar con ingreso manual por documento.",
   },
 };
