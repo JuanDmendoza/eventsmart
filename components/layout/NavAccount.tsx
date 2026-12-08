@@ -61,12 +61,12 @@ function AccountContent() {
           {area}
         </Link>
       )}
-      <span className="flex items-center gap-2" title={user.name}>
+      <Link href="/perfil" className="flex items-center gap-2 rounded-lg transition-opacity hover:opacity-80" title={`${user.name} · Mi perfil`}>
         <span className="flex size-8 items-center justify-center rounded-full border border-brand-border bg-brand-surface text-[11px] font-extrabold text-brand">
           {user.initials}
         </span>
         <span className="max-w-[140px] truncate text-[13px] font-bold text-ink max-lg:hidden">{user.name}</span>
-      </span>
+      </Link>
       <form action={logout}>
         <button
           type="submit"

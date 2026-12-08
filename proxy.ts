@@ -7,7 +7,7 @@ import { SESSION_ONLY_COOKIE, authCookieOptions } from "@/lib/supabase/cookies";
  * sin sesión no se entra a las zonas privadas. El rol se comprueba en el servidor
  * (lib/auth.ts) y, en última instancia, en las políticas RLS de la base.
  */
-const PRIVATE = ["/admin", "/staff", "/mis-boletos"];
+const PRIVATE = ["/admin", "/staff", "/mis-boletos", "/perfil"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
