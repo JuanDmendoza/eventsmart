@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 import { login, resendConfirmation } from "@/app/(auth)/actions";
+import Captcha from "@/components/ui/Captcha";
 import { AuthTitle } from "./AuthShell";
 import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
 
@@ -51,6 +52,7 @@ export default function LoginForm() {
           Recordarme por 30 días
         </label>
 
+        <Captcha resetKey={state} />
         <div className="pt-1">
           <SubmitButton pending={pending}>Iniciar Sesión</SubmitButton>
         </div>
@@ -85,6 +87,7 @@ function ResendConfirmation({ email }: { email: string }) {
     <form action={action} className="mt-3 space-y-2">
       <input type="hidden" name="email" value={email} />
       <FormMessage state={state} />
+      {!state?.info && <Captcha resetKey={state} />}
       {!state?.info && (
         <button
           type="submit"

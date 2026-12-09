@@ -1,6 +1,7 @@
 import "server-only";
 
 import { requireRole } from "@/lib/auth";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
 
@@ -45,16 +46,26 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
   await requireRole("admin");
   const supabase = await createClient();
 
+  // Paginado: Supabase corta cada respuesta en 1000 filas (ver lib/supabase/fetchAll.ts).
   const [profiles, stats] = await Promise.all([
-    supabase.from("profiles").select("id, full_name, email, dni, role, created_at, active, deactivated_at").order("created_at", { ascending: false }),
-    supabase.from("profile_stats").select("profile_id, tickets, scans"),
+    fetchAll((from, to) =>
+      supabase
+        .from("profiles")
+        .select("id, full_name, email, dni, role, created_at, active, deactivated_at")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ).catch((err: Error) => {
+      throw new Error(`No se pudieron cargar los usuarios: ${err.message}`);
+    }),
+    fetchAll((from, to) => supabase.from("profile_stats").select("profile_id, tickets, scans").order("profile_id").range(from, to)).catch((err: Error) => {
+      throw new Error(`No se pudo cargar la actividad de los usuarios: ${err.message}`);
+    }),
   ]);
-  if (profiles.error) throw new Error(`No se pudieron cargar los usuarios: ${profiles.error.message}`);
-  if (stats.error) throw new Error(`No se pudo cargar la actividad de los usuarios: ${stats.error.message}`);
 
-  const byId = new Map((stats.data as StatsRow[]).map((s) => [s.profile_id, s]));
+  const byId = new Map((stats as StatsRow[]).map((s) => [s.profile_id, s]));
 
-  return (profiles.data as ProfileRow[]).map((p) => ({
+  return (profiles as ProfileRow[]).map((p) => ({
     id: p.id,
     name: p.full_name,
     email: p.email,

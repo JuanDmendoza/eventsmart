@@ -6,8 +6,7 @@ import { fallbackBackground, type Festival, type TagTone } from "@/components/ca
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
 import { createClient } from "@/lib/supabase/server";
-import { PASS_TYPES } from "@/lib/passes";
-import type { EventCategory, EventInput, EventItem, EventStatus, PassOffer } from "@/lib/types";
+import type { EventCategory, EventInput, EventItem, EventStatus, PassOffer, PublicPass } from "@/lib/types";
 
 const MONTHS_SHORT = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
 const MONTHS_LONG = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -44,6 +43,31 @@ export function formatRange(startIso: string, endIso: string): string {
   if (s.y === e.y && s.m === e.m) return `${dd(s.d)} - ${dd(e.d)} ${MONTHS_LONG[s.m]}, ${s.y}`;
   return `${dd(s.d)} ${MONTHS_LONG[s.m].slice(0, 3)} - ${dd(e.d)} ${MONTHS_LONG[e.m].slice(0, 3)}, ${e.y}`;
 }
+
+/** "20:00:00" → "8:00 p. m." (hora de Colombia, como la guarda la base). null si no hay hora. */
+export function formatTime(time: string | null | undefined): string | null {
+  const m = /^(\d{2}):(\d{2})/.exec(time ?? "");
+  if (!m) return null;
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "a. m." : "p. m."}`;
+}
+
+/** "8:00 p. m. – 2:00 a. m." · "Desde las 8:00 p. m." · null si el evento no tiene hora. */
+export function formatSchedule(start: string | null | undefined, end: string | null | undefined): string | null {
+  const s = formatTime(start);
+  const e = formatTime(end);
+  if (!s) return null;
+  return e ? `${s} – ${e}` : `Desde las ${s}`;
+}
+
+/** Fechas y hora juntas: "24 - 26 Octubre, 2026 · 8:00 p. m. – 2:00 a. m.". */
+export function formatWhen(startsOn: string, endsOn: string, start?: string | null, end?: string | null): string {
+  const schedule = formatSchedule(start, end);
+  return schedule ? `${formatRange(startsOn, endsOn)} · ${schedule}` : formatRange(startsOn, endsOn);
+}
+
+/** "20:00:00" → "20:00" para un <input type="time">; "" si no hay hora. */
+const timeInput = (time: string | null | undefined) => (time ?? "").slice(0, 5);
 
 function toEventItem(row: EventRow, reserved: number): EventItem {
   const s = parseDay(row.starts_on);
@@ -92,7 +116,7 @@ export async function getEventForEdit(slug: string): Promise<EventInput | null> 
   const { data, error } = await supabase
     .from("events")
     .select(
-      "id, slug, name, venue, city, genre, category, status, starts_on, ends_on, capacity, image_url, description, max_per_user, user_cancellable, passes:event_passes(pass, price, zone)",
+      "id, slug, name, venue, city, genre, category, status, starts_on, ends_on, start_time, end_time, capacity, image_url, description, max_per_user, user_cancellable, passes:event_passes(pass, price, zone, capacity, position)",
     )
     .eq("slug", slug)
     .maybeSingle();
@@ -110,16 +134,24 @@ export async function getEventForEdit(slug: string): Promise<EventInput | null> 
     status: data.status as EventStatus,
     startsOn: data.starts_on,
     endsOn: data.ends_on,
+    startTime: timeInput(data.start_time),
+    endTime: timeInput(data.end_time),
     capacity: data.capacity,
     imageUrl: data.image_url,
     description: data.description ?? "",
     maxPerUser: data.max_per_user,
     userCancellable: data.user_cancellable,
-    passes: sortPasses(data.passes as PassOffer[]),
+    passes: sortPasses(data.passes as PassRow[]),
   };
 }
 
-const sortPasses = (passes: PassOffer[]) => [...passes].sort((a, b) => PASS_TYPES.indexOf(a.pass) - PASS_TYPES.indexOf(b.pass));
+type PassRow = PassOffer & { position: number };
+
+/** En el orden que eligió el admin (position) y, si empatan, del más barato al más caro. */
+const sortPasses = (passes: PassRow[]): PassOffer[] =>
+  [...passes]
+    .sort((a, b) => a.position - b.position || a.price - b.price)
+    .map(({ pass, price, zone, capacity }) => ({ pass, price, zone, capacity }));
 
 /** Alturas del masonry: se reparten en ciclo para que la cuadrícula no quede uniforme. */
 const CARD_HEIGHTS = [300, 230, 220, 180, 330, 260, 290, 240];
@@ -187,6 +219,8 @@ export type PublicEvent = {
   status: EventStatus;
   /** "24 - 26 Octubre, 2026" */
   dates: string;
+  /** "8:00 p. m. – 2:00 a. m.", o null si el evento no tiene hora. */
+  schedule: string | null;
   startsOn: string;
   description: string | null;
   image: string | null;
@@ -196,15 +230,17 @@ export type PublicEvent = {
   available: number;
   maxPerUser: number;
   userCancellable: boolean;
-  passes: PassOffer[];
+  passes: PublicPass[];
   /** Si hay boletos a la venta ahora (mismas reglas que public.reserve_tickets). */
   onSale: boolean;
   /** Por qué no se puede reservar, para mostrarlo en lugar del formulario. */
   closedReason: string | null;
+  /** Agotado (en venta pero sin lugares): se ofrece la lista de espera. */
+  soldOut: boolean;
 };
 
 /** Datos de quien mira la ficha, para prellenar la reserva. null si no hay sesión. */
-export type Buyer = { name: string; doc: string | null; owned: number };
+export type Buyer = { name: string; doc: string | null; owned: number; waitlisted: boolean };
 
 /** Evento por su slug con sus pases y el aforo disponible, o null si no existe. */
 export async function getPublicEvent(slug: string): Promise<PublicEvent | null> {
@@ -212,25 +248,37 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
   const { data, error } = await supabase
     .from("events")
     .select(
-      "id, slug, name, venue, city, genre, category, status, starts_on, ends_on, capacity, image_url, description, max_per_user, user_cancellable, validation_paused, passes:event_passes(pass, price, zone)",
+      "id, slug, name, venue, city, genre, category, status, starts_on, ends_on, start_time, end_time, capacity, image_url, description, max_per_user, user_cancellable, validation_paused, passes:event_passes(pass, price, zone, capacity, position)",
     )
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw new Error(`No se pudo cargar el evento: ${error.message}`);
   if (!data) return null;
 
-  const { data: stats } = await supabase.from("event_stats").select("reserved").eq("event_id", data.id).maybeSingle();
+  const [{ data: stats }, { data: passStats }] = await Promise.all([
+    supabase.from("event_stats").select("reserved").eq("event_id", data.id).maybeSingle(),
+    supabase.from("event_pass_stats").select("pass, reserved").eq("event_id", data.id),
+  ]);
   const available = Math.max(0, data.capacity - Number(stats?.reserved ?? 0));
-  const passes = sortPasses(data.passes as PassOffer[]);
+  const reservedByPass = new Map(((passStats ?? []) as { pass: string; reserved: number }[]).map((r) => [r.pass, Number(r.reserved)]));
+  // Lo que queda de cada pase: su propio aforo (si tiene) sin pasar el aforo libre del evento.
+  const passes: PublicPass[] = sortPasses(data.passes as PassRow[]).map((p) => ({
+    ...p,
+    left: p.capacity === null ? null : Math.min(available, Math.max(0, p.capacity - (reservedByPass.get(p.pass) ?? 0))),
+  }));
   const category = isEventCategory(data.category ?? "") ? (data.category as EventCategory) : null;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 
   let closedReason: string | null = null;
+  let soldOut = false;
   if (data.status === "done" || data.ends_on < today) closedReason = "Este evento ya finalizó.";
   else if (data.status === "upcoming") closedReason = "La venta de boletos aún no ha comenzado.";
   else if (data.validation_paused) closedReason = "La venta está pausada en este momento. Intenta más tarde.";
   else if (passes.length === 0) closedReason = "Este evento no tiene boletos a la venta en línea. Consulta en taquilla.";
-  else if (available === 0) closedReason = "Boletos agotados.";
+  else if (available === 0 || passes.every((p) => p.left === 0)) {
+    closedReason = "Boletos agotados.";
+    soldOut = true;
+  }
 
   return {
     id: data.id,
@@ -242,6 +290,7 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
     category,
     status: data.status as EventStatus,
     dates: formatRange(data.starts_on, data.ends_on),
+    schedule: formatSchedule(data.start_time, data.end_time),
     startsOn: data.starts_on,
     description: data.description,
     image: data.image_url?.startsWith("https://res.cloudinary.com/") ? data.image_url : null,
@@ -253,6 +302,7 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
     passes,
     onSale: closedReason === null,
     closedReason,
+    soldOut,
   };
 }
 
@@ -261,9 +311,15 @@ export async function getBuyer(eventId: string): Promise<Buyer | null> {
   const user = await getSessionUser();
   if (!user) return null;
   const supabase = await createClient();
-  const [profile, owned] = await Promise.all([
+  const [profile, owned, waitlist] = await Promise.all([
     supabase.from("profiles").select("full_name, dni").eq("id", user.id).single(),
     supabase.from("tickets").select("id", { count: "exact", head: true }).eq("event_id", eventId).eq("owner_id", user.id).neq("status", "Cancelado"),
+    supabase.from("waitlist").select("event_id", { count: "exact", head: true }).eq("event_id", eventId).eq("user_id", user.id),
   ]);
-  return { name: profile.data?.full_name ?? user.name, doc: profile.data?.dni ?? null, owned: owned.count ?? 0 };
+  return {
+    name: profile.data?.full_name ?? user.name,
+    doc: profile.data?.dni ?? null,
+    owned: owned.count ?? 0,
+    waitlisted: (waitlist.count ?? 0) > 0,
+  };
 }

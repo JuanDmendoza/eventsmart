@@ -69,17 +69,20 @@ where e.slug = 'sunset-2026'
 on conflict (event_id, name) do nothing;
 
 -- ---------- Pases a la venta (precios en COP) y ficha pública ----------
-insert into public.event_passes (event_id, pass, price, zone)
-select e.id, p.pass, p.price, p.zone
+insert into public.event_passes (event_id, pass, price, zone, capacity, position)
+select e.id, p.pass, p.price, p.zone, p.capacity, p.position
 from public.events e
 cross join (values
-  ('General'::pass_type,            180000, 'Acceso General'),
-  ('VIP Lounge'::pass_type,         420000, 'VIP Lounge'),
-  ('VIP Gold'::pass_type,           650000, 'Platea Alta'),
-  ('Fast-Track / Palco'::pass_type, 950000, 'Palcos')
-) as p(pass, price, zone)
+  ('General',            180000, 'Acceso General', null::integer, 0),
+  ('VIP Lounge',         420000, 'VIP Lounge',     null::integer, 1),
+  ('VIP Gold',           650000, 'Platea Alta',    200,           2),
+  ('Fast-Track / Palco', 950000, 'Palcos',         50,            3)
+) as p(pass, price, zone, capacity, position)
 where e.status <> 'done'
 on conflict (event_id, pass) do nothing;
+
+-- Hora de inicio y cierre de ejemplo (hora de Colombia).
+update public.events set start_time = '16:00', end_time = '02:00' where start_time is null and status <> 'done';
 
 update public.events
    set description = 'Una experiencia en vivo con artistas nacionales e internacionales, zonas de comida y '
@@ -125,7 +128,7 @@ join public.events e on e.slug = s.slug
 cross join lateral (select case
     when n = 1 then 'VIP Gold'
     else (array['General','General','General','General','General','General','VIP Lounge','VIP Lounge','VIP Gold','Fast-Track / Palco'])[1 + n % 10]
-  end::pass_type as pass) p
+  end as pass) p
 cross join (select
     array['Mateo','Valentina','Santiago','Isabella','Sebastián','Mariana','Daniel','Luciana','Nicolás','Paula',
           'Alejandro','Daniela','Felipe','Natalia','Andrés','Carolina','Esteban','Juliana','Tomás','Manuela'] as fn,

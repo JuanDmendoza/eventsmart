@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { Ticket } from "@/lib/models";
 
 /* =========================================================
@@ -25,6 +25,12 @@ const sign = (code: string) => createHmac("sha256", secret()).update(code).diges
 
 /** Contenido del QR de un boleto. */
 export const ticketQrPayload = (code: string) => `${Ticket.QR_PREFIX}${code}.${sign(code)}`;
+
+/**
+ * SHA-256 (hex) del contenido del QR de un boleto, para el modo sin conexión del staff: el dispositivo
+ * compara el hash de lo que lee con esta lista. Del hash no se puede sacar el QR ni la clave.
+ */
+export const ticketQrHash = (code: string) => createHash("sha256").update(ticketQrPayload(code)).digest("hex");
 
 export type QrRead =
   /** No es un QR de EventSmart (código o documento tecleado, u otro QR). */

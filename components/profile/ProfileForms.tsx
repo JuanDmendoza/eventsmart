@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { changePassword, updateProfile } from "@/app/perfil/actions";
+import Captcha from "@/components/ui/Captcha";
 import { FormMessage, PasswordField } from "@/components/auth/fields";
 
 const inputCls =
@@ -64,6 +65,8 @@ export function PasswordForm({ hasPassword }: { hasPassword: boolean }) {
         {hasPassword && <PasswordField id="current" name="current" label="Contraseña actual" placeholder="••••••••" autoComplete="current-password" required />}
         <PasswordField id="password" name="password" label="Contraseña nueva" placeholder="Mínimo 8 caracteres" autoComplete="new-password" minLength={8} required />
         <PasswordField id="confirm" name="confirm" label="Repite la contraseña nueva" placeholder="••••••••" autoComplete="new-password" required />
+        {/* Solo hace falta al verificar la contraseña actual (inicio de sesión ante Supabase). */}
+        {hasPassword && <Captcha resetKey={state} />}
       </div>
       <div className="mt-5 flex justify-end">
         <Save pending={pending}>{hasPassword ? "Cambiar contraseña" : "Crear contraseña"}</Save>

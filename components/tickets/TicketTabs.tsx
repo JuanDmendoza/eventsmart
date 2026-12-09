@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { MyTicket } from "@/lib/types";
 import CancelTicketButton from "./CancelTicketButton";
+import TransferTicketButton from "./TransferTicketButton";
 
 function TicketRow({ t, past = false }: { t: MyTicket; past?: boolean }) {
   const cancelled = t.status === "Cancelado";
@@ -23,6 +24,7 @@ function TicketRow({ t, past = false }: { t: MyTicket; past?: boolean }) {
           {cancelled ? "Cancelado" : t.zone}
         </span>
         <span className="font-mono text-[11px] text-faint">{t.code}</span>
+        {!past && t.transferable && <TransferTicketButton code={t.code} className="text-[11.5px]" />}
         {!past && t.cancellable && <CancelTicketButton code={t.code} className="text-[11.5px]" />}
       </div>
     </li>

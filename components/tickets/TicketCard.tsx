@@ -1,5 +1,6 @@
 import type { MyTicket } from "@/lib/types";
 import CancelTicketButton from "./CancelTicketButton";
+import TransferTicketButton from "./TransferTicketButton";
 import QrCode, { ScanFrame } from "./QrCode";
 
 /* =========================================================
@@ -120,6 +121,7 @@ export default function TicketCard({ ticket: t, when }: { ticket: MyTicket; when
           >
             <CalendarIcon /> Agregar al calendario
           </a>
+          {t.transferable && <TransferTicketButton code={t.code} className="px-2 py-2.5 text-[12.5px]" />}
           {t.cancellable && <CancelTicketButton code={t.code} className="px-2 py-2.5 text-[12.5px]" />}
         </div>
       </div>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 import { requestPasswordReset } from "@/app/(auth)/actions";
+import Captcha from "@/components/ui/Captcha";
 import { AuthTitle } from "./AuthShell";
 import { Field, FormMessage, SubmitButton, icons } from "./fields";
 
@@ -18,6 +19,7 @@ export default function RecoverForm() {
       <form className="space-y-4" action={action}>
         <FormMessage state={state ?? (expired ? { error: "El enlace no es válido o ya venció. Pide uno nuevo." } : undefined)} />
         <Field id="email" name="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />
+        <Captcha resetKey={state} />
         <SubmitButton pending={pending}>Enviar enlace</SubmitButton>
       </form>
       <p className="mt-5 text-center text-[12.5px] text-muted">

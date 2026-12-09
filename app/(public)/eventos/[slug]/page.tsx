@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import ReserveForm from "@/components/events/ReserveForm";
+import WaitlistButton from "@/components/events/WaitlistButton";
 import NavAccount, { NavUserLinks } from "@/components/layout/NavAccount";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
@@ -43,11 +44,32 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 /** Columna de reserva: depende de la sesión (login, boletos que ya tiene la cuenta). */
 async function ReservePanel({ event }: { event: PublicEvent }) {
-  if (!event.onSale) {
-    return <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-[13px] font-semibold text-muted">{event.closedReason}</p>;
-  }
+  const closed = (
+    <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-[13px] font-semibold text-muted">{event.closedReason}</p>
+  );
+  if (!event.onSale && !event.soldOut) return closed;
 
   const buyer = await getBuyer(event.id);
+
+  // Agotado: lista de espera (con sesión) o invitación a entrar para anotarse.
+  if (event.soldOut) {
+    return (
+      <>
+        {closed}
+        {buyer ? (
+          <WaitlistButton eventId={event.id} slug={event.slug} joined={buyer.waitlisted} />
+        ) : (
+          <Link
+            href={`/login?next=${encodeURIComponent(`/eventos/${event.slug}`)}`}
+            className="mt-4 block text-center text-[12.5px] font-bold text-brand hover:underline"
+          >
+            Inicia sesión para anotarte en la lista de espera
+          </Link>
+        )}
+      </>
+    );
+  }
+
   if (!buyer) {
     return (
       <div className="text-center">
@@ -128,7 +150,7 @@ async function EventContent({ params }: { params: Params }) {
         </p>
 
         <div className="mt-5 grid grid-cols-2 gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-4">
-          <Fact label="FECHA" value={event.dates} />
+          <Fact label="FECHA" value={event.schedule ? `${event.dates} · ${event.schedule}` : event.dates} />
           <Fact label="CATEGORÍA" value={category ? `${category.icon} ${category.label}` : event.genre ?? "—"} />
           <Fact label="DESDE" value={fromPrice === null ? "—" : formatPrice(fromPrice)} />
           <Fact label="DISPONIBLES" value={event.available > 0 ? `${event.available.toLocaleString("es-CO")} lugares` : "Agotado"} />
