@@ -3,8 +3,9 @@ import "server-only";
 import { requireRole } from "@/lib/auth";
 import { incidentPhotoPublicId } from "@/lib/cloudinary";
 import { Ticket as TicketModel } from "@/lib/models";
-import { formatRange } from "@/lib/services/events";
-import { readTicketQr, ticketQrPayload } from "@/lib/ticketQr";
+import { formatWhen } from "@/lib/services/events";
+import { readTicketQr, ticketQrHash, ticketQrPayload } from "@/lib/ticketQr";
+import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
 import type {
   AttendeeStatus,
@@ -61,6 +62,8 @@ type MyTicketRow = {
     status: EventStatus;
     starts_on: string;
     ends_on: string;
+    start_time: string | null;
+    end_time: string | null;
     capacity: number;
     user_cancellable: boolean;
   };
@@ -82,7 +85,7 @@ export async function getMyTickets() {
   const { data, error } = await supabase
     .from("tickets")
     .select(
-      "code, pass, zone, status, holder_name, holder_doc, gate:gates(name, zone, terminal), event:events(id, name, venue, city, status, starts_on, ends_on, capacity, user_cancellable)",
+      "code, pass, zone, status, holder_name, holder_doc, gate:gates(name, zone, terminal), event:events(id, name, venue, city, status, starts_on, ends_on, start_time, end_time, capacity, user_cancellable)",
     )
     .eq("owner_id", user.id);
   if (error) throw new Error(`No se pudieron cargar tus boletos: ${error.message}`);
@@ -106,7 +109,7 @@ export async function getMyTickets() {
         city: r.event.city,
         status: r.event.status,
         startsOn: r.event.starts_on,
-        dates: formatRange(r.event.starts_on, r.event.ends_on),
+        dates: formatWhen(r.event.starts_on, r.event.ends_on, r.event.start_time, r.event.end_time),
         capacity: r.event.capacity,
       },
       // Mismas reglas que public.cancel_my_ticket (la base vuelve a comprobarlas).
@@ -116,6 +119,9 @@ export async function getMyTickets() {
         r.event.status !== "live" &&
         r.event.status !== "done" &&
         daysUntil(r.event.starts_on) > 0,
+      // Mismas reglas que public.transfer_my_ticket.
+      transferable:
+        r.status === "Confirmado" && r.event.status !== "live" && r.event.status !== "done" && daysUntil(r.event.starts_on) > 0,
     }));
 
   const isActive = (t: MyTicket) => t.event.status !== "done" && t.status !== "Cancelado";
@@ -156,7 +162,19 @@ export type TicketFile = {
   doc: string;
   adult: boolean;
   gate: string | null;
-  event: { name: string; slug: string; venue: string; city: string | null; startsOn: string; endsOn: string; dates: string };
+  event: {
+    name: string;
+    slug: string;
+    venue: string;
+    city: string | null;
+    startsOn: string;
+    endsOn: string;
+    /** "HH:MM:SS" (hora de Colombia) o null si el evento no tiene hora. */
+    startTime: string | null;
+    endTime: string | null;
+    /** Fechas y hora: "24 - 26 Octubre, 2026 · 8:00 p. m. – 2:00 a. m." */
+    dates: string;
+  };
 };
 
 /** Un boleto del usuario en sesión (solo los suyos, también para staff/admin), o null. */
@@ -166,7 +184,7 @@ export async function getMyTicket(code: string): Promise<TicketFile | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tickets")
-    .select("code, pass, zone, status, holder_name, holder_doc, adult, gate:gates(name, zone), event:events(name, slug, venue, city, starts_on, ends_on)")
+    .select("code, pass, zone, status, holder_name, holder_doc, adult, gate:gates(name, zone), event:events(name, slug, venue, city, starts_on, ends_on, start_time, end_time)")
     .eq("code", code)
     .eq("owner_id", user.id)
     .maybeSingle();
@@ -182,7 +200,16 @@ export async function getMyTicket(code: string): Promise<TicketFile | null> {
     holder_doc: string;
     adult: boolean;
     gate: GateRef;
-    event: { name: string; slug: string; venue: string; city: string | null; starts_on: string; ends_on: string } | null;
+    event: {
+      name: string;
+      slug: string;
+      venue: string;
+      city: string | null;
+      starts_on: string;
+      ends_on: string;
+      start_time: string | null;
+      end_time: string | null;
+    } | null;
   };
   if (!r.event) return null;
   return {
@@ -202,7 +229,9 @@ export async function getMyTicket(code: string): Promise<TicketFile | null> {
       city: r.event.city,
       startsOn: r.event.starts_on,
       endsOn: r.event.ends_on,
-      dates: formatRange(r.event.starts_on, r.event.ends_on),
+      startTime: r.event.start_time,
+      endTime: r.event.end_time,
+      dates: formatWhen(r.event.starts_on, r.event.ends_on, r.event.start_time, r.event.end_time),
     },
   };
 }
@@ -325,12 +354,43 @@ async function firstUses(supabase: Awaited<ReturnType<typeof createClient>>, tic
   return out;
 }
 
+type GateEvent = { validation_paused: boolean; status: EventStatus; starts_on: string; ends_on: string };
+
+const dayLabel = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(y, m - 1, d)));
+};
+
+/**
+ * Si hoy se puede dejar entrar a este evento; si no, el motivo para el staff.
+ * Se admiten ingresos del primer al último día del evento (hora de Colombia), o cuando el admin
+ * lo marcó "en curso". Así un boleto no se "quema" escaneándolo en la puerta de un evento futuro.
+ * Mismas reglas que public.guard_staff_ticket_update (la base las vuelve a comprobar).
+ */
+export function entryClosedReason(e: Pick<GateEvent, "status" | "starts_on" | "ends_on">): string | null {
+  if (e.status === "done") return "El evento ya finalizó: no se registran ingresos.";
+  if (e.status === "live") return null;
+  const today = todayLocal();
+  if (today < e.starts_on) return `El evento empieza el ${dayLabel(e.starts_on)}: los ingresos se habilitan ese día.`;
+  if (today > e.ends_on) return "El evento ya terminó: no se registran ingresos.";
+  return null;
+}
+
 async function getGate(supabase: Awaited<ReturnType<typeof createClient>>, gateId: string) {
-  const { data, error } = await supabase.from("gates").select("id, event_id, event:events(validation_paused)").eq("id", gateId).maybeSingle();
+  const { data, error } = await supabase
+    .from("gates")
+    .select("id, event_id, event:events(validation_paused, status, starts_on, ends_on)")
+    .eq("id", gateId)
+    .maybeSingle();
   if (error) throw new Error(`No se pudo cargar la puerta: ${error.message}`);
   if (!data) throw new Error("La puerta seleccionada ya no existe.");
-  const row = data as unknown as { id: string; event_id: string; event: { validation_paused: boolean } | null };
-  return { id: row.id, event_id: row.event_id, paused: Boolean(row.event?.validation_paused) };
+  const row = data as unknown as { id: string; event_id: string; event: GateEvent | null };
+  return {
+    id: row.id,
+    event_id: row.event_id,
+    paused: Boolean(row.event?.validation_paused),
+    closed: row.event ? entryClosedReason(row.event) : "El evento ya no existe.",
+  };
 }
 
 /** Horas hacia atrás que cuenta como "este turno" en la lista de incidencias del staff. */
@@ -417,7 +477,7 @@ export async function getStationData(gateId: string) {
     firstUse: r.ticket_id ? used.get(r.ticket_id) : undefined,
   }));
 
-  return { history, occupancy, incidents, paused: gate.paused };
+  return { history, occupancy, incidents, paused: gate.paused, closed: gate.closed };
 }
 
 /** Busca un boleto del evento de la puerta sin registrar el ingreso (vista previa del ingreso manual). */
@@ -436,15 +496,24 @@ export async function lookupTicket(gateId: string, input: string): Promise<Ticke
  * El paso Confirmado → Ingresado es condicional, así dos puertas que leen el mismo QR
  * a la vez no pueden dejar entrar a las dos personas.
  */
-export async function validateAtGate(gateId: string, input: string, method: "qr" | "manual"): Promise<ScanRecord> {
+export async function validateAtGate(gateId: string, input: string, method: "qr" | "manual", scannedAt?: Date): Promise<ScanRecord> {
   const user = await requireRole("staff", "admin");
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);
 
-  // Validación pausada por el admin: no se busca ni se registra nada.
-  if (gate.paused) {
+  // Validación pausada por el admin, o evento fuera de su fecha: no se busca ni se registra nada.
+  if (gate.paused || gate.closed) {
     const now = new Date();
-    return { id: -now.getTime(), status: "invalid", reason: "paused", input: input.trim(), method, time: clockOf(now.toISOString()), at: now.getTime() };
+    return {
+      id: -now.getTime(),
+      status: "invalid",
+      reason: gate.paused ? "paused" : "closed",
+      detail: gate.closed ?? undefined,
+      input: input.trim(),
+      method,
+      time: clockOf(now.toISOString()),
+      at: now.getTime(),
+    };
   }
 
   // Un QR de EventSmart solo vale con firma válida; la cámara solo acepta QR de EventSmart.
@@ -484,6 +553,9 @@ export async function validateAtGate(gateId: string, input: string, method: "qr"
       input: input.trim().slice(0, 200),
       method,
       result: status,
+      // Lectura hecha sin conexión que se sincroniza ahora: conserva su hora real
+      // (la base solo la acepta si es de las últimas 12 horas; ver stamp_access_log).
+      ...(scannedAt ? { scanned_at: scannedAt.toISOString() } : {}),
     })
     .select("id, scanned_at")
     .single();
@@ -501,6 +573,55 @@ export async function validateAtGate(gateId: string, input: string, method: "qr"
     at: new Date(log.scanned_at).getTime(),
     ticket: ticket ? toTicket(ticket) : undefined,
     firstUse,
+  };
+}
+
+// ---------- Staff: modo sin conexión ----------
+
+/** Boleto tal como lo guarda el dispositivo del staff para validar sin conexión. */
+export type OfflineTicket = Ticket & {
+  status: AttendeeStatus;
+  /** SHA-256 (hex) del contenido completo de su QR firmado: permite reconocer un QR auténtico sin la clave. */
+  qrHash: string;
+};
+
+export type OfflineManifest = {
+  gateId: string;
+  eventId: string;
+  paused: boolean;
+  closed: string | null;
+  /** Cuándo se generó (ms). */
+  generatedAt: number;
+  tickets: OfflineTicket[];
+};
+
+/**
+ * Datos para validar en esta puerta si se cae la conexión: los boletos del evento con su estado y el
+ * hash de su QR (nunca el QR ni la clave con que se firma). RLS solo deja al staff leer boletos de
+ * eventos que hoy admiten ingresos, así que fuera de fecha la lista llega vacía.
+ */
+export async function getOfflineManifest(gateId: string): Promise<OfflineManifest> {
+  await requireRole("staff", "admin");
+  const supabase = await createClient();
+  const gate = await getGate(supabase, gateId);
+  const rows = gate.closed
+    ? []
+    : await fetchAll((from, to) =>
+        supabase
+          .from("tickets")
+          .select("code, holder_name, holder_doc, pass, zone, adult, status, gate:gates(name, zone)")
+          .eq("event_id", gate.event_id)
+          .order("code")
+          .range(from, to),
+      );
+
+  return {
+    gateId: gate.id,
+    eventId: gate.event_id,
+    paused: gate.paused,
+    closed: gate.closed,
+    generatedAt: Date.now(),
+    tickets: (rows as unknown as Omit<TicketRow, "id">[]).map((t) => ({ ...toTicket(t), status: t.status, qrHash: ticketQrHash(t.code) })),
   };
 }
 

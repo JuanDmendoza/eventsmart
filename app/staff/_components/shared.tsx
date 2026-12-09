@@ -1,4 +1,5 @@
-import type { PassType, StaffStation } from "@/lib/types";
+import { passTier } from "@/lib/passes";
+import type { AccessType, PassType, StaffStation } from "@/lib/types";
 import type { Status, Validation } from "../_lib/useValidator";
 
 /* =========================================================
@@ -46,6 +47,8 @@ export const statusMeta: Record<
         ? "Sin conexión con el servidor: la lectura NO se registró. Reintenta en unos segundos."
         : v.reason === "paused"
           ? "Validación pausada por administración: no permitir ingresos hasta que se reanude."
+        : v.reason === "closed"
+          ? `${v.detail ?? "Hoy no se admiten ingresos a este evento."} La lectura NO se registró: revisa que estés en la puerta del evento correcto.`
         : v.reason === "cancelled"
           ? "No permitir ingreso. El boleto fue cancelado: dirigir al asistente a taquilla."
         : v.reason === "forged"
@@ -94,10 +97,10 @@ export function StationSelect({
   );
 }
 
-const passTone: Record<PassType, string> = {
+// Color según la categoría del pase (su nombre lo define cada evento; ver passTier).
+const passTone: Record<AccessType, string> = {
   General: "bg-brand-surface text-brand border-brand-border",
-  "VIP Lounge": "bg-violet-50 text-violet-600 border-violet-200",
-  "VIP Gold": "bg-amber-50 text-amber-700 border-amber-200",
+  VIP: "bg-violet-50 text-violet-600 border-violet-200",
   "Fast-Track / Palco": "bg-amber-50 text-amber-700 border-amber-200",
 };
 
@@ -105,7 +108,7 @@ export function PassBadge({ pass }: { pass?: PassType }) {
   if (!pass) {
     return <span className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-muted">Desconocido</span>;
   }
-  return <span className={`whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${passTone[pass]}`}>{pass}</span>;
+  return <span className={`whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${passTone[passTier(pass)]}`}>{pass}</span>;
 }
 
 export function StatusTag({ status, firstGate }: { status: Status; firstGate?: string }) {
@@ -149,6 +152,67 @@ export function Logo({ small = false }: { small?: boolean }) {
 }
 
 /** Aviso fijo mientras el admin mantiene la validación del evento en pausa. */
+type OfflineState = { online: boolean; manifestAt: number | null; pendingSync: number; conflicts: number; dismissConflicts: () => void };
+
+const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+
+/**
+ * Estado del modo sin conexión: validando con la copia local, lecturas pendientes de enviar
+ * y conflictos detectados al sincronizar (boletos que ya habían entrado por otra puerta).
+ */
+export function OfflineBanner({ offline: o }: { offline: OfflineState }) {
+  return (
+    <>
+      {!o.online && (
+        <p role="status" className="mb-4 rounded-xl border-2 border-sky-300 bg-sky-50 px-4 py-3 text-[12.5px] font-bold text-sky-800">
+          📴 Sin conexión.{" "}
+          {o.manifestAt
+            ? `Validando con los boletos descargados a las ${hhmm(o.manifestAt)}. Las lecturas se envían solas al volver la señal.`
+            : "No hay boletos descargados en este dispositivo: las lecturas no se pueden validar hasta que vuelva la señal."}
+        </p>
+      )}
+      {o.pendingSync > 0 && (
+        <p role="status" className="mb-4 rounded-xl border border-sky-200 bg-white px-4 py-2.5 text-[12px] font-semibold text-sky-700">
+          ⏳ {o.pendingSync} {o.pendingSync === 1 ? "lectura pendiente" : "lecturas pendientes"} de sincronizar. No cierres esta página.
+        </p>
+      )}
+      {o.conflicts > 0 && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-[12.5px] font-bold text-amber-800">
+          <span>
+            ⚠ {o.conflicts} {o.conflicts === 1 ? "ingreso hecho" : "ingresos hechos"} sin conexión ya {o.conflicts === 1 ? "había" : "habían"} entrado por otra puerta (o
+            no {o.conflicts === 1 ? "era válido" : "eran válidos"}). Revisa el historial y avisa a tu supervisor.
+          </span>
+          <button type="button" onClick={o.dismissConflicts} className="cursor-pointer text-[11px] font-bold text-amber-700 hover:underline">
+            Entendido
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Indicador de conexión para la cabecera. */
+export function ConnectionPill({ online }: { online: boolean }) {
+  return online ? (
+    <span className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+      <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" /> En línea
+    </span>
+  ) : (
+    <span className="flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+      <span className="size-1.5 rounded-full bg-sky-500" /> Sin conexión
+    </span>
+  );
+}
+
+/** Aviso de que hoy no se admiten ingresos a este evento (aún no empieza o ya terminó). */
+export function ClosedBanner({ reason }: { reason: string }) {
+  return (
+    <p role="alert" className="mb-4 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-[12.5px] font-bold text-amber-800">
+      📅 {reason} Las lecturas en esta puerta no se registran.
+    </p>
+  );
+}
+
 export function PausedBanner() {
   return (
     <p role="alert" className="mb-4 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-[12.5px] font-bold text-rose-700">

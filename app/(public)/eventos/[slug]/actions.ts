@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
+import { captchaTokenOf, verifyCaptcha } from "@/lib/captcha";
 import { sendLater } from "@/lib/mail/send";
 import { buildIssuedMails } from "@/lib/mail/tickets";
-import { DOC_RE, isPassType } from "@/lib/passes";
+import { DOC_RE, isPassName } from "@/lib/passes";
 import { createClient } from "@/lib/supabase/server";
 
 export type ReserveState = { error?: string; codes?: string[] } | undefined;
@@ -25,7 +26,7 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
   const slug = text(fd, "slug");
   const pass = text(fd, "pass");
   const qty = Number(text(fd, "qty"));
-  if (!/^[0-9a-f-]{36}$/i.test(eventId) || !isPassType(pass)) return { error: "Solicitud inválida." };
+  if (!/^[0-9a-f-]{36}$/i.test(eventId) || !isPassName(pass)) return { error: "Solicitud inválida." };
   if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return { error: "Cantidad inválida." };
 
   const holders = [];
@@ -36,6 +37,9 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
     if (!DOC_RE.test(doc)) return { error: `Documento inválido en el boleto ${i + 1} (5 a 20 números, letras, puntos o guiones).` };
     holders.push({ name, doc, adult: fd.get(`holder_${i}_adult`) === "on" });
   }
+
+  // Anti-bots: al final, para no gastar el token (sirve una vez) en un formulario con errores.
+  if (!(await verifyCaptcha(captchaTokenOf(fd)))) return { error: "Completa la verificación de seguridad e intenta de nuevo." };
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("reserve_tickets", { p_event_id: eventId, p_pass: pass, p_holders: holders });
@@ -54,4 +58,22 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
   revalidatePath("/");
   if (/^[a-z0-9-]+$/.test(slug)) revalidatePath(`/eventos/${slug}`);
   return { codes };
+}
+
+/** Anota (o quita) a quien está en sesión de la lista de espera de un evento agotado. */
+export async function setWaitlisted(eventId: string, slug: string, join: boolean): Promise<{ error?: string }> {
+  const user = await getSessionUser();
+  if (!user) return { error: "Inicia sesión para anotarte." };
+  if (typeof eventId !== "string" || !/^[0-9a-f-]{36}$/i.test(eventId) || typeof join !== "boolean") return { error: "Solicitud inválida." };
+
+  const supabase = await createClient();
+  const { error } = join
+    ? await supabase.from("waitlist").upsert({ event_id: eventId, user_id: user.id }, { onConflict: "event_id,user_id", ignoreDuplicates: true })
+    : await supabase.from("waitlist").delete().eq("event_id", eventId).eq("user_id", user.id);
+  if (error) {
+    console.error(`[lista de espera] ${error.code}: ${error.message}`);
+    return { error: join ? "No se pudo anotarte en la lista de espera." : "No se pudo quitarte de la lista de espera." };
+  }
+  if (typeof slug === "string" && /^[a-z0-9-]+$/.test(slug)) revalidatePath(`/eventos/${slug}`);
+  return {};
 }

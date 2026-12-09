@@ -6,7 +6,7 @@ import type { Ticket } from "@/lib/types";
 import { validateImage } from "@/lib/storage";
 import { feedback, type Incident, type NewIncident, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { Logo, PassBadge, PausedBanner, StationSelect, StatusTag, formatDoc, initials, statusMeta } from "./shared";
+import { ConnectionPill, Logo, OfflineBanner, PassBadge, ClosedBanner, PausedBanner, StationSelect, StatusTag, formatDoc, initials, statusMeta } from "./shared";
 import type { Operator, StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -39,9 +39,7 @@ export default function StaffMobile({ v, operator, stations, onStationChange }: 
             <span className="rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 text-[8.5px] font-extrabold tracking-[0.06em] text-brand">STAFF</span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-              <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" /> En línea
-            </span>
+            <ConnectionPill online={v.offline.online} />
             <span className="flex size-7 items-center justify-center rounded-full bg-brand text-[10px] font-extrabold text-white" title={operator.name}>
               {operator.initials}
             </span>
@@ -54,7 +52,9 @@ export default function StaffMobile({ v, operator, stations, onStationChange }: 
       </header>
 
       <main className="flex-1 px-4 pb-28 pt-4">
+        <OfflineBanner offline={v.offline} />
         {v.paused && <PausedBanner />}
+        {!v.paused && v.closed && <ClosedBanner reason={v.closed} />}
         {tab === "scan" && <ScanTab v={v} onReport={report} onManual={() => setTab("manual")} onHistory={() => setTab("history")} />}
         {tab === "manual" && <ManualTab v={v} onReport={report} />}
         {tab === "history" && <HistoryTab v={v} />}
@@ -191,9 +191,12 @@ export function ResultCard({ r }: { r: Validation }) {
           <span className="flex size-10 items-center justify-center rounded-full bg-white/25 text-xl font-black">{m.icon}</span>
           <div>
             <p className="text-[17px] font-extrabold leading-tight">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : m.title}
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "closed" ? "FUERA DE FECHA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : m.title}
             </p>
-            <p className="text-[11.5px] font-semibold text-white/85">{t ? `${t.pass} • ${t.code}` : m.sub}</p>
+            <p className="text-[11.5px] font-semibold text-white/85">
+              {t ? `${t.pass} • ${t.code}` : m.sub}
+              {r.offline && " • sin conexión, pendiente de enviar"}
+            </p>
           </div>
         </div>
         <div className="text-right">

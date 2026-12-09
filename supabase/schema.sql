@@ -59,7 +59,7 @@ create table if not exists public.tickets (
   owner_id    uuid references public.profiles (id) on delete restrict,
   holder_name text not null,
   holder_doc  text not null,
-  pass        pass_type not null default 'General',
+  pass        text not null default 'General', -- nombre del pase (ver event_passes)
   zone        text not null,
   gate_id     uuid references public.gates (id) on delete set null,
   adult       boolean not null default true,
@@ -209,6 +209,18 @@ language sql stable security definer set search_path = public as $$
   select role from public.profiles where id = auth.uid() and active
 $$;
 
+-- Si hoy se admiten ingresos al evento: del primer al último día (hora de Colombia), o marcado
+-- "en curso" por el admin; nunca si ya finalizó. Limita lo que el staff puede ver y validar
+-- (mismas reglas que entryClosedReason en lib/services/tickets.ts).
+create or replace function public.event_accepts_entries(p_event_id uuid) returns boolean
+language sql stable set search_path = public as $$
+  select coalesce((
+    select e.status = 'live'
+        or (e.status <> 'done' and (now() at time zone 'America/Bogota')::date between e.starts_on and e.ends_on)
+      from public.events e where e.id = p_event_id
+  ), false)
+$$;
+
 alter table public.profiles    enable row level security;
 alter table public.events      enable row level security;
 alter table public.gates       enable row level security;
@@ -228,9 +240,10 @@ drop policy if exists tickets_admin  on public.tickets;
 drop policy if exists logs_select    on public.access_logs;
 drop policy if exists logs_insert    on public.access_logs;
 
--- profiles: cada quien ve el suyo; staff/admin ven todos. Nadie puede cambiarse el rol.
+-- profiles: cada quien ve el suyo; solo el admin ve todos (correo y documento son datos personales:
+-- el staff no los necesita para validar). Nadie puede cambiarse el rol.
 create policy profiles_select on public.profiles for select
-  using (id = auth.uid() or app_role() in ('staff', 'admin'));
+  using (id = auth.uid() or app_role() = 'admin');
 -- Nadie puede cambiarse el rol ni el estado de su cuenta; una cuenta desactivada no edita nada
 -- (app_role() es null y la comparación falla).
 create policy profiles_update on public.profiles for update
@@ -250,17 +263,24 @@ create policy gates_select on public.gates for select to authenticated using (tr
 create policy gates_admin  on public.gates for all
   using (app_role() = 'admin') with check (app_role() = 'admin');
 
--- tickets: el dueño ve los suyos; staff/admin ven todos; staff puede actualizar el estado.
+-- tickets: el dueño ve los suyos; el admin ve todos; el staff solo los de eventos que hoy admiten
+-- ingresos (los necesita para validar en puerta) y solo en esos puede actualizar el estado.
 create policy tickets_select on public.tickets for select
-  using ((owner_id = auth.uid() and app_role() is not null) or app_role() in ('staff', 'admin'));
+  using ((owner_id = auth.uid() and app_role() is not null)
+         or app_role() = 'admin'
+         or (app_role() = 'staff' and event_accepts_entries(event_id)));
 create policy tickets_staff_update on public.tickets for update
-  using (app_role() in ('staff', 'admin')) with check (app_role() in ('staff', 'admin'));
+  using (app_role() = 'staff' and event_accepts_entries(event_id))
+  with check (app_role() = 'staff' and event_accepts_entries(event_id));
 create policy tickets_admin on public.tickets for all
   using (app_role() = 'admin') with check (app_role() = 'admin');
 
 -- La política de arriba deja al staff actualizar filas de tickets, pero RLS no limita columnas:
 -- con su sesión podría llamar a la API y cambiar el dueño, el documento o devolver un boleto
--- "Ingresado" a "Confirmado" (reingreso). Este trigger solo le permite el paso Confirmado → Ingresado.
+-- "Ingresado" a "Confirmado" (reingreso). Este trigger solo le permite el paso Confirmado → Ingresado,
+-- y solo mientras el evento admite ingresos: del primer al último día (hora de Colombia) o marcado
+-- "en curso". Así un boleto no se "quema" en la puerta de un evento futuro (mismas reglas que
+-- entryClosedReason en lib/services/tickets.ts).
 -- El admin y las conexiones sin sesión (SQL Editor, service role) no se restringen.
 create or replace function public.guard_staff_ticket_update() returns trigger
 language plpgsql set search_path = public as $$
@@ -268,16 +288,18 @@ begin
   if auth.uid() is null or app_role() = 'admin' then
     return new;
   end if;
-  -- El dueño cancela su propio boleto sin usar (solo vía public.cancel_my_ticket: los clientes no
-  -- tienen política de UPDATE sobre tickets).
-  if old.owner_id = auth.uid() and old.status = 'Confirmado' and new.status = 'Cancelado'
-     and (to_jsonb(new) - 'status') is not distinct from (to_jsonb(old) - 'status') then
+  -- Las funciones seguras de la base (cancel_my_ticket, transfer_my_ticket) corren como su dueño y
+  -- comprueban sus propias reglas: este trigger solo limita lo que llega directo por la API.
+  if current_user not in ('authenticated', 'anon') then
     return new;
   end if;
   if old.status <> 'Confirmado' or new.status <> 'Ingresado'
      or (to_jsonb(new) - 'status') is distinct from (to_jsonb(old) - 'status') then
     raise exception 'El staff solo puede marcar como ingresado un boleto confirmado.'
       using errcode = 'insufficient_privilege';
+  end if;
+  if not event_accepts_entries(old.event_id) then
+    raise exception 'Hoy no se admiten ingresos a este evento.' using errcode = 'P0001';
   end if;
   return new;
 end $$;
@@ -287,11 +309,38 @@ create trigger before_ticket_staff_update
   before update on public.tickets
   for each row execute function public.guard_staff_ticket_update();
 
--- access_logs: solo staff/admin; el staff solo registra a su nombre.
+-- access_logs: el admin ve todo; el staff, las lecturas de los eventos que hoy admiten ingresos.
+-- Una lectura nueva va a nombre de quien la hace, en una puerta del mismo evento, con un boleto
+-- de ese evento (o ninguno, si fue inválida), y el staff solo registra en eventos abiertos.
 create policy logs_select on public.access_logs for select
-  using (app_role() in ('staff', 'admin'));
+  using (app_role() = 'admin' or (app_role() = 'staff' and event_accepts_entries(event_id)));
 create policy logs_insert on public.access_logs for insert
-  with check (app_role() in ('staff', 'admin') and staff_id = auth.uid());
+  with check (
+    staff_id = auth.uid()
+    and (app_role() = 'admin' or (app_role() = 'staff' and event_accepts_entries(event_id)))
+    and exists (select 1 from public.gates g where g.id = gate_id and g.event_id = access_logs.event_id)
+    and (ticket_id is null or exists (select 1 from public.tickets t where t.id = ticket_id and t.event_id = access_logs.event_id))
+    and (result = 'invalid' or ticket_id is not null)
+  );
+
+-- La hora de una lectura la pone la base, salvo la de una lectura hecha sin conexión que se sincroniza
+-- después (escáner del staff en modo offline): esa conserva su hora si es de las últimas 12 horas.
+-- Nunca una hora futura ni más antigua: así no se pueden fechar lecturas para alterar los reportes.
+-- Sin sesión (SQL Editor, seed) se respeta la indicada.
+create or replace function public.stamp_access_log() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if auth.uid() is not null
+     and (new.scanned_at is null or new.scanned_at > now() or new.scanned_at < now() - interval '12 hours') then
+    new.scanned_at := now();
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists before_access_log_insert on public.access_logs;
+create trigger before_access_log_insert
+  before insert on public.access_logs
+  for each row execute function public.stamp_access_log();
 
 -- ---------- Pausa de validación ----------
 -- El admin puede detener todas las validaciones de un evento (p. ej. una emergencia en el recinto).
@@ -402,7 +451,7 @@ alter table public.events add constraint events_max_per_user_range check (max_pe
 -- Precio en pesos colombianos (0 = gratis). Sin pasarela de pago: se paga en taquilla.
 create table if not exists public.event_passes (
   event_id uuid not null references public.events (id) on delete cascade,
-  pass     pass_type not null,
+  pass     text not null,
   price    integer not null check (price between 0 and 100000000),
   zone     text not null check (char_length(zone) between 1 and 80),
   primary key (event_id, pass)
@@ -414,6 +463,44 @@ drop policy if exists event_passes_admin on public.event_passes;
 create policy event_passes_select on public.event_passes for select using (true);
 create policy event_passes_admin on public.event_passes for all
   using (app_role() = 'admin') with check (app_role() = 'admin');
+
+-- Hora del evento (hora de Colombia). Opcionales: un evento sin hora se muestra solo con su fecha.
+-- end_time puede ser menor que start_time: el evento termina pasada la medianoche.
+alter table public.events add column if not exists start_time time;
+alter table public.events add column if not exists end_time time;
+
+-- Pases definidos por cada evento (antes era un enum fijo de 4 pases). El nombre es texto libre;
+-- los boletos guardan el nombre del pase con el que se emitieron.
+do $$ begin
+  if (select data_type from information_schema.columns
+       where table_schema = 'public' and table_name = 'event_passes' and column_name = 'pass') = 'USER-DEFINED' then
+    alter table public.event_passes alter column pass type text using pass::text;
+  end if;
+  if (select data_type from information_schema.columns
+       where table_schema = 'public' and table_name = 'tickets' and column_name = 'pass') = 'USER-DEFINED' then
+    alter table public.tickets alter column pass drop default;
+    alter table public.tickets alter column pass type text using pass::text;
+    alter table public.tickets alter column pass set default 'General';
+  end if;
+end $$;
+alter table public.event_passes drop constraint if exists event_passes_pass_len;
+alter table public.event_passes add constraint event_passes_pass_len check (char_length(btrim(pass)) between 1 and 40);
+alter table public.tickets drop constraint if exists tickets_pass_len;
+alter table public.tickets add constraint tickets_pass_len check (char_length(pass) between 1 and 40);
+-- Aforo propio del pase (null = sin tope aparte del aforo del evento) y orden en la ficha.
+alter table public.event_passes add column if not exists capacity integer;
+alter table public.event_passes drop constraint if exists event_passes_capacity_positive;
+alter table public.event_passes add constraint event_passes_capacity_positive check (capacity is null or capacity > 0);
+alter table public.event_passes add column if not exists position smallint not null default 0;
+
+-- Boletos vigentes por pase, para mostrar cuántos quedan de cada uno (solo conteos, como event_stats).
+drop view if exists public.event_pass_stats;
+create view public.event_pass_stats with (security_invoker = false) as
+select event_id, pass, count(*) filter (where status <> 'Cancelado') as reserved
+from public.tickets
+group by event_id, pass;
+
+grant select on public.event_pass_stats to anon, authenticated;
 
 -- Precio del pase al momento de reservar (null en los boletos emitidos por el admin).
 alter table public.tickets add column if not exists price integer;
@@ -429,6 +516,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_capacity integer;
   v_reserved integer;
+  v_pass_cap integer;
 begin
   if new.status = 'Cancelado' then return new; end if;
   if tg_op = 'UPDATE' and old.status <> 'Cancelado' then return new; end if;
@@ -438,6 +526,16 @@ begin
    where event_id = new.event_id and status <> 'Cancelado' and id <> new.id;
   if v_reserved >= v_capacity then
     raise exception 'El evento alcanzó su aforo máximo.' using errcode = 'P0001';
+  end if;
+
+  -- Aforo del pase, si tiene uno (el evento ya está bloqueado: el conteo no se cruza con otra reserva).
+  select capacity into v_pass_cap from public.event_passes where event_id = new.event_id and pass = new.pass;
+  if v_pass_cap is not null then
+    select count(*) into v_reserved from public.tickets
+     where event_id = new.event_id and pass = new.pass and status <> 'Cancelado' and id <> new.id;
+    if v_reserved >= v_pass_cap then
+      raise exception 'Se agotaron los boletos %.', new.pass using errcode = 'P0001';
+    end if;
   end if;
   return new;
 end $$;
@@ -464,7 +562,9 @@ end $$;
 -- Reserva del público: uno o varios boletos a nombre de quien está en sesión.
 -- p_holders: [{ "name": "...", "doc": "...", "adult": true }, …]. Devuelve los códigos emitidos.
 -- Todas las reglas se comprueban aquí (no en el cliente) y en una sola transacción.
-create or replace function public.reserve_tickets(p_event_id uuid, p_pass pass_type, p_holders jsonb)
+-- La versión anterior recibía el enum pass_type; con pases libres recibe texto.
+drop function if exists public.reserve_tickets(uuid, pass_type, jsonb);
+create or replace function public.reserve_tickets(p_event_id uuid, p_pass text, p_holders jsonb)
 returns text[]
 language plpgsql security definer set search_path = public, extensions as $$
 declare
@@ -517,6 +617,14 @@ begin
     if v_doc !~ '^[0-9A-Z.\-]{5,20}$' then
       raise exception 'Documento inválido: %', v_doc using errcode = 'P0001';
     end if;
+    -- Un boleto vigente por persona y evento (los boletos son nominales): abrir varias cuentas no sirve
+    -- para acaparar. Cuenta también los de esta misma reserva, que ya se insertaron en la transacción.
+    -- Se compara sin puntos ni guiones: "1.020.304" y "1020304" son el mismo documento.
+    if exists (select 1 from public.tickets
+                where event_id = p_event_id and status <> 'Cancelado'
+                  and regexp_replace(holder_doc, '[.\-]', '', 'g') = regexp_replace(v_doc, '[.\-]', '', 'g')) then
+      raise exception 'El documento % ya tiene un boleto para este evento (uno por persona).', v_doc using errcode = 'P0001';
+    end if;
 
     -- El código es único: si justo se repite, se genera otro.
     for attempt in 1..5 loop
@@ -534,6 +642,8 @@ begin
     v_codes := v_codes || v_code;
   end loop;
 
+  -- Ya consiguió boleto: sale de la lista de espera del evento.
+  delete from public.waitlist where event_id = p_event_id and user_id = v_uid;
   return v_codes;
 end $$;
 
@@ -565,10 +675,117 @@ begin
   update public.tickets set status = 'Cancelado' where id = v_ticket.id;
 end $$;
 
+-- ---------- Transferencia de boletos ----------
+-- El dueño pasa un boleto sin usar a otra cuenta, con el nombre y documento de quien irá.
+-- El boleto recibe un código nuevo: el QR anterior (capturas, PDF, correo) deja de valer.
+-- Mismas ventanas que la cancelación: antes del día del evento. Devuelve el código nuevo.
+create or replace function public.transfer_my_ticket(p_code text, p_email text, p_name text, p_doc text)
+returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_ticket public.tickets%rowtype;
+  v_event  public.events%rowtype;
+  v_to     public.profiles%rowtype;
+  v_name   text := btrim(coalesce(p_name, ''));
+  v_doc    text := upper(btrim(coalesce(p_doc, '')));
+  v_code   text;
+begin
+  if auth.uid() is null or app_role() is null then
+    raise exception 'Inicia sesión para transferir.' using errcode = 'P0001';
+  end if;
+
+  select * into v_ticket from public.tickets where code = p_code and owner_id = auth.uid() for update;
+  if not found then raise exception 'No encontramos ese boleto en tu cuenta.' using errcode = 'P0001'; end if;
+  -- Bloquea el evento, como la reserva: el conteo de boletos por cuenta no se cruza con otra operación.
+  select * into v_event from public.events where id = v_ticket.event_id for update;
+
+  if v_ticket.status <> 'Confirmado' then
+    raise exception 'Solo se puede transferir un boleto sin usar.' using errcode = 'P0001';
+  end if;
+  if v_event.status in ('live', 'done') or v_event.starts_on <= (now() at time zone 'America/Bogota')::date then
+    raise exception 'Ya no se puede transferir: el evento comienza hoy o ya empezó.' using errcode = 'P0001';
+  end if;
+
+  select * into v_to from public.profiles where email = lower(btrim(p_email)) and active;
+  if not found then
+    raise exception 'No hay ninguna cuenta activa con ese correo. Pídele que se registre primero.' using errcode = 'P0001';
+  end if;
+  if v_to.id = auth.uid() then
+    raise exception 'Ese boleto ya es tuyo: escribe el correo de otra persona.' using errcode = 'P0001';
+  end if;
+  if char_length(v_name) not between 1 and 120 then
+    raise exception 'Escribe el nombre de quien usará el boleto.' using errcode = 'P0001';
+  end if;
+  if v_doc !~ '^[0-9A-Z.\-]{5,20}$' then
+    raise exception 'Documento inválido: %', v_doc using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.tickets
+       where event_id = v_event.id and owner_id = v_to.id and status <> 'Cancelado') >= v_event.max_per_user then
+    raise exception 'Esa cuenta ya tiene el máximo de boletos para este evento.' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.tickets
+              where event_id = v_event.id and status <> 'Cancelado' and id <> v_ticket.id
+                and regexp_replace(holder_doc, '[.\-]', '', 'g') = regexp_replace(v_doc, '[.\-]', '', 'g')) then
+    raise exception 'El documento % ya tiene un boleto para este evento (uno por persona).', v_doc using errcode = 'P0001';
+  end if;
+
+  for attempt in 1..5 loop
+    v_code := public.new_ticket_code();
+    begin
+      update public.tickets
+         set code = v_code,
+             qr_hash = encode(digest(v_code, 'sha256'), 'hex'),
+             owner_id = v_to.id,
+             holder_name = v_name,
+             holder_doc = v_doc,
+             reminder_sent_at = null
+       where id = v_ticket.id;
+      exit;
+    exception when unique_violation then
+      if attempt = 5 then raise; end if;
+    end;
+  end loop;
+
+  -- Quien recibe el boleto ya no necesita la lista de espera de este evento.
+  delete from public.waitlist where event_id = v_event.id and user_id = v_to.id;
+  return v_code;
+end $$;
+
+-- ---------- Lista de espera ----------
+-- Quien no alcanzó boleto se anota; cuando se cancela uno, la app avisa por correo a los siguientes
+-- (app/mis-boletos y app/admin/asistentes → lib/mail/waitlist.ts). Avisar no reserva el lugar:
+-- el primero que reserve se lo lleva.
+create table if not exists public.waitlist (
+  event_id    uuid not null references public.events (id) on delete cascade,
+  user_id     uuid not null references public.profiles (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  notified_at timestamptz,
+  primary key (event_id, user_id)
+);
+create index if not exists waitlist_queue_idx on public.waitlist (event_id, notified_at, created_at);
+
+alter table public.waitlist enable row level security;
+drop policy if exists waitlist_select on public.waitlist;
+drop policy if exists waitlist_insert on public.waitlist;
+drop policy if exists waitlist_delete on public.waitlist;
+-- Cada quien ve y gestiona su propio lugar en la lista; el admin ve todas.
+create policy waitlist_select on public.waitlist for select
+  using ((user_id = auth.uid() and app_role() is not null) or app_role() = 'admin');
+-- Solo a su nombre, sin marcarse como avisado, y en un evento que aún no terminó.
+create policy waitlist_insert on public.waitlist for insert
+  with check (
+    user_id = auth.uid() and app_role() is not null and notified_at is null
+    and exists (select 1 from public.events e where e.id = event_id and e.status <> 'done')
+  );
+create policy waitlist_delete on public.waitlist for delete
+  using (user_id = auth.uid() or app_role() = 'admin');
+
 revoke execute on function public.new_ticket_code() from public, anon, authenticated;
-revoke execute on function public.reserve_tickets(uuid, pass_type, jsonb) from public, anon;
+revoke execute on function public.reserve_tickets(uuid, text, jsonb) from public, anon;
 revoke execute on function public.cancel_my_ticket(text) from public, anon;
-grant execute on function public.reserve_tickets(uuid, pass_type, jsonb) to authenticated;
+revoke execute on function public.transfer_my_ticket(text, text, text, text) from public, anon;
+grant execute on function public.transfer_my_ticket(text, text, text, text) to authenticated;
+grant execute on function public.reserve_tickets(uuid, text, jsonb) to authenticated;
 grant execute on function public.cancel_my_ticket(text) to authenticated;
 
 -- ---------- Imágenes de eventos ----------

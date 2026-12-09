@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { getAttendees, getGates, getSelectedEvent } from "@/lib/services/admin";
+import { getAttendees, getEventPasses, getGates, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, EmptyState, Kpi, PageHeader, Progress, fmt, pct } from "../_components/ui";
 import AttendeesTable from "./AttendeesTable";
 import NewReservation from "./NewReservation";
@@ -9,7 +9,7 @@ async function AsistentesContent() {
   const event = await getSelectedEvent();
   if (!event) return <EmptyState>Aún no hay eventos registrados en la base de datos.</EmptyState>;
 
-  const [{ attendees, totals, capacity }, gates] = await Promise.all([getAttendees(event), getGates(event)]);
+  const [{ attendees, totals, capacity }, gates, passes] = await Promise.all([getAttendees(event), getGates(event), getEventPasses(event)]);
   const issuedPct = pct(capacity.reserved, capacity.max);
   const remaining = Math.max(0, capacity.max - capacity.reserved);
   const checkedPct = pct(capacity.checkedIn, capacity.reserved);
@@ -29,6 +29,7 @@ async function AsistentesContent() {
               eventId={event.id}
               eventName={event.name}
               gates={gates.map(({ id, name, zone }) => ({ id, name, zone }))}
+              passes={passes}
               disabledReason={
                 event.status === "done" ? "El evento ya finalizó." : capacity.reserved >= capacity.max ? "El evento alcanzó su aforo máximo." : undefined
               }

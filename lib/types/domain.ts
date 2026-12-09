@@ -47,6 +47,10 @@ export type EventInput = {
   status: EventStatus;
   startsOn: string; // YYYY-MM-DD
   endsOn: string;
+  /** Hora de inicio "HH:MM" (hora de Colombia), o "" si no tiene. */
+  startTime: string;
+  /** Hora de cierre "HH:MM", o "" si no tiene. Menor que la de inicio = termina pasada la medianoche. */
+  endTime: string;
   capacity: number;
   imageUrl: string | null;
   /** Texto de la ficha pública del evento. */
@@ -59,10 +63,17 @@ export type EventInput = {
   passes: PassOffer[];
 };
 
-/** Un pase a la venta: precio en pesos colombianos (0 = gratis) y zona asignada al boleto. */
-export type PassOffer = { pass: PassType; price: number; zone: string };
+/**
+ * Un pase a la venta: precio en pesos colombianos (0 = gratis), zona asignada al boleto y
+ * aforo propio (null = sin tope aparte del aforo del evento).
+ */
+export type PassOffer = { pass: PassType; price: number; zone: string; capacity: number | null };
 
-export type PassType = "General" | "VIP Lounge" | "VIP Gold" | "Fast-Track / Palco";
+/** Pase a la venta en la ficha pública, con cuántos quedan (null = sin tope propio). */
+export type PublicPass = PassOffer & { left: number | null };
+
+/** Nombre del pase: lo define cada evento (ver event_passes). */
+export type PassType = string;
 export type AccessType = "VIP" | "General" | "Fast-Track / Palco";
 export type AttendeeStatus = "Ingresado" | "Confirmado" | "Cancelado";
 
@@ -99,8 +110,15 @@ export type ValidationStatus = "valid" | "used" | "invalid";
 export type ScanRecord = {
   id: number;
   status: ValidationStatus;
-  /** Por qué se rechaza: boleto cancelado, falla de conexión o validación pausada por el admin. */
-  reason?: "cancelled" | "error" | "paused" | "forged";
+  /**
+   * Por qué se rechaza: boleto cancelado, falla de conexión, validación pausada por el admin,
+   * QR no auténtico o evento fuera de su fecha (closed: hoy no se admiten ingresos).
+   */
+  reason?: "cancelled" | "error" | "paused" | "forged" | "closed";
+  /** Explicación para el staff cuando reason es "closed" (p. ej. "El evento empieza el 12 de diciembre…"). */
+  detail?: string;
+  /** Validada sin conexión con la copia local; pendiente de sincronizar (ver app/staff/_lib/offline.ts). */
+  offline?: boolean;
   input: string;
   method: "qr" | "manual";
   /** Hora local "HH:MM:SS". */
@@ -163,6 +181,8 @@ export type MyTicket = {
   };
   /** El cliente aún puede cancelarlo (sin usar, el evento lo permite y no ha empezado). */
   cancellable: boolean;
+  /** Puede transferirlo a otra cuenta (sin usar y antes del día del evento). */
+  transferable: boolean;
 };
 
 export type UserRole = "admin" | "staff" | "user";

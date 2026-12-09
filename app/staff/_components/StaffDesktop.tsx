@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { feedback, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { Logo, PassBadge, PausedBanner, StationSelect, StatusTag, statusMeta } from "./shared";
+import { ConnectionPill, Logo, OfflineBanner, PassBadge, ClosedBanner, PausedBanner, StationSelect, StatusTag, statusMeta } from "./shared";
 import type { StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -62,6 +62,7 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <ConnectionPill online={v.offline.online} />
             <StationSelect stations={stations} value={station.gateId} onChange={onStationChange} className="w-64" />
             <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-1.5">
               <span className="flex size-8 items-center justify-center rounded-full bg-brand text-[11px] font-extrabold text-white">{operator.initials}</span>
@@ -124,7 +125,9 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
 
         {/* Columna derecha: resultado + historial */}
         <div className="min-w-0 space-y-5">
+          <OfflineBanner offline={v.offline} />
           {v.paused && <PausedBanner />}
+          {!v.paused && v.closed && <ClosedBanner reason={v.closed} />}
           <div className="grid grid-cols-3 gap-3">
             {(["valid", "used", "invalid"] as Status[]).map((s) => {
               const m = statusMeta[s];
@@ -227,11 +230,11 @@ function BigResult({ r }: { r: Validation }) {
           <span className="flex size-14 items-center justify-center rounded-full bg-white/25 text-3xl font-black">{m.icon}</span>
           <div>
             <span className="rounded bg-white/20 px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-[0.06em]">
-              {r.ms !== undefined && `CONFIRMACIÓN EN ${(r.ms / 1000).toFixed(2)}s • `}
+              {r.offline ? "SIN CONEXIÓN • PENDIENTE DE ENVIAR • " : r.ms !== undefined && `CONFIRMACIÓN EN ${(r.ms / 1000).toFixed(2)}s • `}
               {r.method === "qr" ? "QR" : "MANUAL"}
             </span>
             <p className="mt-1 text-[26px] font-extrabold leading-none">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "closed" ? "FUERA DE FECHA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
             </p>
             <p className="mt-1 text-[12.5px] font-semibold text-white/85">{t ? `${t.pass === "General" ? "Entrada General" : t.pass} ${t.code}` : m.sub}</p>
           </div>

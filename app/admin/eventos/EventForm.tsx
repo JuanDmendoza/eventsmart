@@ -6,7 +6,7 @@ import { COLOMBIA_CITIES } from "@/lib/colombiaCities";
 import { CATEGORY_GROUPS, EVENT_CATEGORIES, categoryInfo, type CategoryGroup } from "@/lib/eventCategories";
 import { MAX_IMAGE_BYTES, validateImage } from "@/lib/storage";
 import { uploadImage } from "@/lib/uploadImage";
-import { DEFAULT_PASS_ZONE, PASS_TYPES, formatPrice } from "@/lib/passes";
+import { MAX_PASSES, PASS_NAME_MAX, SUGGESTED_PASSES, formatPrice } from "@/lib/passes";
 import type { EventInput, EventStatus, PassOffer } from "@/lib/types";
 import { Card } from "../_components/ui";
 import { discardImage, saveEvent, signImageUpload } from "./actions";
@@ -236,6 +236,13 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
             <input type="date" name="endsOn" required defaultValue={initial?.endsOn} className={`${inputCls} ${f.endsOn ? "border-rose-300" : "border-slate-200"}`} />
           </Field>
 
+          <Field label="Hora de inicio" error={f.startTime} hint="Hora de Colombia. Aparece en la ficha, el boleto, los correos y el calendario.">
+            <input type="time" name="startTime" defaultValue={initial?.startTime} className={`${inputCls} ${f.startTime ? "border-rose-300" : "border-slate-200"}`} />
+          </Field>
+          <Field label="Hora de cierre (opcional)" error={f.endTime} hint="Si es menor que la de inicio, el evento termina pasada la medianoche.">
+            <input type="time" name="endTime" defaultValue={initial?.endTime} className={`${inputCls} ${f.endTime ? "border-rose-300" : "border-slate-200"}`} />
+          </Field>
+
           <Field label="Aforo máximo" error={f.capacity}>
             <input
               type="number"
@@ -347,71 +354,132 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
   );
 }
 
-/** Reglas de venta al público y precio de cada tipo de pase. */
+type PassRowState = { key: number; pass: string; price: string; zone: string; capacity: string };
+
+let nextRowKey = 0;
+const toRow = (p: Partial<PassOffer>): PassRowState => ({
+  key: nextRowKey++,
+  pass: p.pass ?? "",
+  price: p.price === undefined ? "" : String(p.price),
+  zone: p.zone ?? "",
+  capacity: p.capacity == null ? "" : String(p.capacity),
+});
+
+/** Reglas de venta al público y los pases del evento (nombre, precio, zona y aforo propio). */
 function SalesCard({ initial, errors }: { initial?: EventInput; errors: Partial<Record<string, string>> }) {
-  // Evento nuevo: solo General marcado, para que el admin decida qué más vender.
-  const initialPasses: PassOffer[] = initial ? initial.passes : [{ pass: "General", price: 0, zone: DEFAULT_PASS_ZONE.General }];
-  const [enabled, setEnabled] = useState(() => PASS_TYPES.map((p) => initialPasses.some((x) => x.pass === p)));
-  const [prices, setPrices] = useState(() => PASS_TYPES.map((p) => String(initialPasses.find((x) => x.pass === p)?.price ?? "")));
+  // Evento nuevo: solo un pase General gratis, para que el admin decida qué más vender.
+  const [rows, setRows] = useState<PassRowState[]>(() =>
+    (initial ? initial.passes : [{ pass: "General", price: 0, zone: "Acceso General", capacity: null }]).map(toRow),
+  );
+  const update = (key: number, patch: Partial<PassRowState>) => setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const move = (index: number, delta: number) =>
+    setRows((prev) => {
+      const next = [...prev];
+      const [row] = next.splice(index, 1);
+      next.splice(index + delta, 0, row);
+      return next;
+    });
+  // Sugerencia para el pase nuevo: el primero de la lista que aún no esté.
+  const suggestion = SUGGESTED_PASSES.find((s) => !rows.some((r) => r.pass.trim().toLowerCase() === s.pass.toLowerCase()));
 
   return (
     <Card className="mt-5">
       <p className="text-[14px] font-extrabold text-ink">Venta al público</p>
       <p className="mb-4 text-[12px] text-muted">
-        Los clientes reservan desde la página del evento. No hay pago en línea: el precio es informativo y se paga en taquilla.
+        Los clientes reservan desde la página del evento, en el orden de esta lista. No hay pago en línea: el precio es informativo y se paga en
+        taquilla. Sin pases, el evento no vende en línea. Quitar o renombrar un pase no afecta los boletos ya emitidos.
       </p>
 
       {errors.passes && <p className="mb-3 text-[11.5px] font-semibold text-rose-600">{errors.passes}</p>}
 
+      <input type="hidden" name="passCount" value={rows.length} />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-[12.5px]">
+        <table className="w-full min-w-[680px] text-left text-[12.5px]">
           <thead>
             <tr className="text-[11px] font-bold text-faint">
-              <th className="pb-2 pr-3">A la venta</th>
               <th className="pb-2 pr-3">Pase</th>
               <th className="pb-2 pr-3">Precio (COP)</th>
-              <th className="pb-2">Zona del boleto</th>
+              <th className="pb-2 pr-3">Zona del boleto</th>
+              <th className="pb-2 pr-3">Aforo del pase</th>
+              <th className="pb-2" aria-label="Acciones" />
             </tr>
           </thead>
           <tbody>
-            {PASS_TYPES.map((pass, i) => {
-              const current = initialPasses.find((x) => x.pass === pass);
-              const price = Number(prices[i]);
+            {rows.map((r, i) => {
+              const price = Number(r.price);
               return (
-                <tr key={pass} className={`border-t border-slate-100 ${enabled[i] ? "" : "opacity-55"}`}>
+                <tr key={r.key} className="border-t border-slate-100 align-top">
                   <td className="py-2 pr-3">
                     <input
-                      type="checkbox"
-                      name={`pass_${i}_on`}
-                      checked={enabled[i]}
-                      onChange={(e) => setEnabled((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
-                      className="size-4 cursor-pointer accent-brand"
-                      aria-label={`Vender ${pass}`}
+                      name={`pass_${i}_name`}
+                      value={r.pass}
+                      maxLength={PASS_NAME_MAX}
+                      onChange={(e) => update(r.key, { pass: e.target.value })}
+                      placeholder="Ej. General, VIP, Palco"
+                      aria-label={`Nombre del pase ${i + 1}`}
+                      className={`${inputCls} border-slate-200 font-bold`}
                     />
                   </td>
-                  <td className="py-2 pr-3 font-bold text-ink">{pass}</td>
                   <td className="py-2 pr-3">
                     <input
                       name={`pass_${i}_price`}
                       inputMode="numeric"
-                      value={prices[i]}
-                      onChange={(e) => setPrices((prev) => prev.map((v, j) => (j === i ? e.target.value.replace(/[^0-9]/g, "") : v)))}
-                      disabled={!enabled[i]}
+                      value={r.price}
+                      onChange={(e) => update(r.key, { price: e.target.value.replace(/[^0-9]/g, "") })}
                       placeholder="0 = gratis"
+                      aria-label={`Precio del pase ${i + 1}`}
                       className={`${inputCls} border-slate-200 font-mono`}
                     />
-                    {enabled[i] && prices[i] !== "" && Number.isFinite(price) && (
-                      <span className="mt-0.5 block text-[10.5px] text-faint">{formatPrice(price)}</span>
-                    )}
+                    {r.price !== "" && Number.isFinite(price) && <span className="mt-0.5 block text-[10.5px] text-faint">{formatPrice(price)}</span>}
                   </td>
-                  <td className="py-2">
+                  <td className="py-2 pr-3">
                     <input
                       name={`pass_${i}_zone`}
                       maxLength={80}
-                      defaultValue={current?.zone ?? DEFAULT_PASS_ZONE[pass]}
-                      disabled={!enabled[i]}
+                      value={r.zone}
+                      onChange={(e) => update(r.key, { zone: e.target.value })}
+                      aria-label={`Zona del pase ${i + 1}`}
                       className={`${inputCls} border-slate-200`}
                     />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <input
+                      name={`pass_${i}_capacity`}
+                      inputMode="numeric"
+                      value={r.capacity}
+                      onChange={(e) => update(r.key, { capacity: e.target.value.replace(/[^0-9]/g, "") })}
+                      placeholder="Sin tope"
+                      aria-label={`Aforo del pase ${i + 1}`}
+                      className={`${inputCls} border-slate-200 font-mono`}
+                    />
+                  </td>
+                  <td className="whitespace-nowrap py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => move(i, -1)}
+                      disabled={i === 0}
+                      aria-label={`Subir ${r.pass || `pase ${i + 1}`}`}
+                      className="cursor-pointer rounded-md px-1.5 py-2 text-muted hover:bg-slate-100 disabled:cursor-default disabled:opacity-30"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => move(i, 1)}
+                      disabled={i === rows.length - 1}
+                      aria-label={`Bajar ${r.pass || `pase ${i + 1}`}`}
+                      className="cursor-pointer rounded-md px-1.5 py-2 text-muted hover:bg-slate-100 disabled:cursor-default disabled:opacity-30"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
+                      aria-label={`Quitar ${r.pass || `pase ${i + 1}`}`}
+                      className="cursor-pointer rounded-md px-1.5 py-2 font-bold text-rose-500 hover:bg-rose-50"
+                    >
+                      ✕
+                    </button>
                   </td>
                 </tr>
               );
@@ -419,6 +487,16 @@ function SalesCard({ initial, errors }: { initial?: EventInput; errors: Partial<
           </tbody>
         </table>
       </div>
+      {rows.length < MAX_PASSES && (
+        <button
+          type="button"
+          onClick={() => setRows((prev) => [...prev, toRow(suggestion ? { pass: suggestion.pass, zone: suggestion.zone } : {})])}
+          className="mt-2 cursor-pointer rounded-lg border border-dashed border-slate-300 px-3 py-2 text-[12px] font-bold text-brand hover:bg-brand-surface"
+        >
+          + Agregar pase
+        </button>
+      )}
+      <p className="mt-1.5 text-[11px] text-faint">El aforo del pase es opcional: vacío, el pase solo está limitado por el aforo del evento.</p>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label="Máximo de boletos por cuenta" error={errors.maxPerUser}>

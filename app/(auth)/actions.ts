@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { afterLogin } from "@/lib/auth";
 import { passwordErrorMessage } from "@/lib/authErrors";
+import { CAPTCHA_ERROR, captchaTokenOf } from "@/lib/captcha";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/cookies";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
@@ -46,8 +47,9 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   const remember = formData.get("remember") === "on";
   await rememberSession(remember);
   const supabase = await createClient({ sessionOnly: !remember });
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken: captchaTokenOf(formData) } });
   if (error || !data.user) {
+    if (error?.code === "captcha_failed") return { error: CAPTCHA_ERROR };
     if (error?.code === "email_not_confirmed") {
       return { error: "Confirma tu correo antes de iniciar sesión. Revisa tu bandeja de entrada (y spam).", unconfirmedEmail: email };
     }
@@ -82,10 +84,11 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data: { full_name: fullName }, emailRedirectTo: await callbackUrl(null) },
+    options: { data: { full_name: fullName }, emailRedirectTo: await callbackUrl(null), captchaToken: captchaTokenOf(formData) },
   });
 
   if (error) {
+    if (error.code === "captcha_failed") return { error: CAPTCHA_ERROR };
     return { error: error.code === "user_already_exists" ? "Ya existe una cuenta con ese correo." : "No se pudo crear la cuenta. Intenta de nuevo." };
   }
 
@@ -125,8 +128,13 @@ export async function resendConfirmation(_prev: AuthState, formData: FormData): 
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return { error: "Correo inválido." };
   const supabase = await createClient();
-  const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: await callbackUrl(null) } });
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: await callbackUrl(null), captchaToken: captchaTokenOf(formData) },
+  });
   if (error) {
+    if (error.code === "captcha_failed") return { error: CAPTCHA_ERROR };
     console.error(`[confirmación] ${error.code}: ${error.message}`);
     return { error: error.status === 429 ? "Espera un momento antes de pedir otro correo." : "No se pudo reenviar el correo. Intenta más tarde." };
   }
@@ -141,8 +149,12 @@ export async function requestPasswordReset(_prev: AuthState, formData: FormData)
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return { error: "Escribe un correo válido." };
   const supabase = await createClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: await callbackUrl("/restablecer") });
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: await callbackUrl("/restablecer"),
+    captchaToken: captchaTokenOf(formData),
+  });
   if (error) {
+    if (error.code === "captcha_failed") return { error: CAPTCHA_ERROR };
     console.error(`[recuperar] ${error.code}: ${error.message}`);
     if (error.status === 429) return { error: "Ya pedimos varios enlaces seguidos. Espera unos minutos e intenta de nuevo." };
   }

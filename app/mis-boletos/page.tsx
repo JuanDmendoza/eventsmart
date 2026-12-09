@@ -5,6 +5,7 @@ import NavAccount, { NavUserLinks } from "@/components/layout/NavAccount";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
 import CancelTicketButton from "@/components/tickets/CancelTicketButton";
+import TransferTicketButton from "@/components/tickets/TransferTicketButton";
 import { CapacityCard, CapacityGlass } from "@/components/tickets/CapacityCard";
 import MobileTabBar from "@/components/tickets/MobileTabBar";
 import TicketCard, { CalendarIcon, DownloadIcon, ticketFile } from "@/components/tickets/TicketCard";
@@ -97,9 +98,10 @@ async function MisBoletos() {
                 >
                   <CalendarIcon /> Agregar al calendario
                 </a>
-                {featured.cancellable && (
-                  <div className="text-center">
-                    <CancelTicketButton code={featured.code} className="py-2 text-[12.5px]" />
+                {(featured.transferable || featured.cancellable) && (
+                  <div className="flex justify-center gap-4 text-center">
+                    {featured.transferable && <TransferTicketButton code={featured.code} className="py-2 text-[12.5px]" />}
+                    {featured.cancellable && <CancelTicketButton code={featured.code} className="py-2 text-[12.5px]" />}
                   </div>
                 )}
                 {capacity && (

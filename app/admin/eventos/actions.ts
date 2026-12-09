@@ -7,17 +7,31 @@ import { destroyImage, eventImagePublicId, signEventImageUpload, type SignedUplo
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
 import { createClient } from "@/lib/supabase/server";
-import { PASS_TYPES } from "@/lib/passes";
+import { MAX_PASSES, PASS_NAME_MAX, isPassName } from "@/lib/passes";
 import type { EventStatus, PassOffer } from "@/lib/types";
 
 /** `savedId`: el evento quedó creado aunque algo posterior falló; el formulario lo usa para que reintentar actualice en vez de duplicar. */
 export type EventFormState = { error?: string; fields?: Partial<Record<FieldName, string>>; savedId?: string } | undefined;
 
-type FieldName = "name" | "slug" | "venue" | "city" | "startsOn" | "endsOn" | "capacity" | "image" | "description" | "maxPerUser" | "passes";
+type FieldName =
+  | "name"
+  | "slug"
+  | "venue"
+  | "city"
+  | "startsOn"
+  | "endsOn"
+  | "startTime"
+  | "endTime"
+  | "capacity"
+  | "image"
+  | "description"
+  | "maxPerUser"
+  | "passes";
 
 const STATUSES: EventStatus[] = ["live", "selling", "upcoming", "done"];
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
@@ -51,6 +65,8 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
     status: text(fd, "status") as EventStatus,
     starts_on: text(fd, "startsOn"),
     ends_on: text(fd, "endsOn"),
+    start_time: text(fd, "startTime") || null,
+    end_time: text(fd, "endTime") || null,
     capacity: Number(text(fd, "capacity")),
     image_url: text(fd, "imageUrl") || null,
     description: text(fd, "description") || null,
@@ -58,20 +74,27 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
     user_cancellable: fd.get("userCancellable") === "on",
   };
 
-  // Pases a la venta: pass_<i>_on / pass_<i>_price / pass_<i>_zone, en el orden de PASS_TYPES.
-  const passes: PassOffer[] = [];
+  // Pases a la venta: filas pass_<i>_name / _price / _zone / _capacity, en el orden en que se muestran.
+  const passes: (PassOffer & { position: number })[] = [];
   let passError: string | undefined;
-  PASS_TYPES.forEach((pass, i) => {
-    if (fd.get(`pass_${i}_on`) !== "on") return;
+  const passCount = Math.min(MAX_PASSES, Math.max(0, Number(text(fd, "passCount")) || 0));
+  for (let i = 0; i < passCount && !passError; i++) {
+    const pass = text(fd, `pass_${i}_name`).replace(/\s+/g, " ");
     const raw = text(fd, `pass_${i}_price`).replace(/[.\s]/g, "");
     const price = Number(raw);
     const zone = text(fd, `pass_${i}_zone`);
+    const rawCap = text(fd, `pass_${i}_capacity`).replace(/[.\s]/g, "");
+    const capacity = rawCap === "" ? null : Number(rawCap);
+    if (!pass && !raw && !zone && !rawCap) continue; // fila vacía: se ignora
+    if (!isPassName(pass)) passError = `Escribe el nombre de cada pase (máx. ${PASS_NAME_MAX} caracteres).`;
+    else if (passes.some((p) => p.pass.toLowerCase() === pass.toLowerCase())) passError = `El pase "${pass}" está repetido.`;
     // Vacío no es "gratis": Number("") daría 0. Para un pase gratis hay que escribir 0.
-    if (raw === "") passError = `Escribe el precio de ${pass} (0 si es gratis).`;
+    else if (raw === "") passError = `Escribe el precio de ${pass} (0 si es gratis).`;
     else if (!Number.isInteger(price) || price < 0 || price > 100_000_000) passError = `Precio inválido para ${pass}.`;
     else if (!zone || zone.length > 80) passError = `Indica la zona de ${pass}.`;
-    else passes.push({ pass, price, zone });
-  });
+    else if (capacity !== null && (!Number.isInteger(capacity) || capacity <= 0)) passError = `El aforo de ${pass} debe ser un entero mayor a 0 (o vacío).`;
+    else passes.push({ pass, price, zone, capacity, position: passes.length });
+  }
 
   const fields: Partial<Record<FieldName, string>> = {};
   if (!input.name) fields.name = "Escribe el nombre del evento.";
@@ -81,7 +104,13 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
   if (!DATE_RE.test(input.starts_on)) fields.startsOn = "Fecha inválida.";
   if (!DATE_RE.test(input.ends_on)) fields.endsOn = "Fecha inválida.";
   else if (input.ends_on < input.starts_on) fields.endsOn = "Debe ser igual o posterior a la fecha de inicio.";
+  if (input.start_time && !TIME_RE.test(input.start_time)) fields.startTime = "Hora inválida.";
+  if (input.end_time && !TIME_RE.test(input.end_time)) fields.endTime = "Hora inválida.";
+  else if (input.end_time && !input.start_time) fields.startTime = "Indica también la hora de inicio.";
   if (!Number.isInteger(input.capacity) || input.capacity <= 0) fields.capacity = "Debe ser un número entero mayor a 0.";
+  else if (!passError && passes.some((p) => p.capacity !== null && p.capacity > input.capacity)) {
+    passError = "El aforo de un pase no puede superar el aforo del evento.";
+  }
   // Solo se aceptan URLs de nuestra carpeta de Cloudinary: nadie puede colar una imagen externa por el formulario.
   if (input.image_url && !eventImagePublicId(input.image_url)) fields.image = "La imagen no pertenece al almacenamiento del proyecto.";
   if (input.description && input.description.length > 4000) fields.description = "Máximo 4000 caracteres.";
@@ -119,17 +148,18 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
     return { error: `No se pudo guardar el evento: ${error.message}` };
   }
 
-  // Pases: se quitan los que ya no se venden y se guardan los marcados. Quitar un pase no toca los
-  // boletos ya emitidos (guardan su propio pase, zona y precio).
-  const keep = passes.map((p) => p.pass);
-  const removed = PASS_TYPES.filter((p) => !keep.includes(p));
+  // Pases: se quitan los que ya no están en la lista y se guardan los demás. Quitar o renombrar un pase
+  // no toca los boletos ya emitidos (guardan su propio pase, zona y precio).
+  const { data: current, error: readError } = await supabase.from("event_passes").select("pass").eq("event_id", saved.id);
+  const keep = new Set(passes.map((p) => p.pass));
+  const removed = ((current ?? []) as { pass: string }[]).map((p) => p.pass).filter((p) => !keep.has(p));
   const [del, up] = await Promise.all([
     removed.length ? supabase.from("event_passes").delete().eq("event_id", saved.id).in("pass", removed) : Promise.resolve({ error: null }),
     passes.length
       ? supabase.from("event_passes").upsert(passes.map((p) => ({ ...p, event_id: saved.id })), { onConflict: "event_id,pass" })
       : Promise.resolve({ error: null }),
   ]);
-  const passSaveError = del.error ?? up.error;
+  const passSaveError = readError ?? del.error ?? up.error;
   if (passSaveError) {
     revalidatePath("/admin/eventos", "layout");
     return { error: `El evento se guardó, pero no los pases: ${passSaveError.message}. Revisa y guarda de nuevo.`, savedId: saved.id };

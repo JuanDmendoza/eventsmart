@@ -3,7 +3,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { signIncidentPhotoUpload, type SignedUpload } from "@/lib/cloudinary";
-import { getStationData, lookupTicket, reportIncident, validateAtGate, type IncidentInput } from "@/lib/services/tickets";
+import { getOfflineManifest, getStationData, lookupTicket, reportIncident, validateAtGate, type IncidentInput } from "@/lib/services/tickets";
 import type { IncidentReport } from "@/lib/types";
 
 /* Acciones del puesto de control. Cada servicio vuelve a exigir rol staff/admin.
@@ -29,11 +29,29 @@ export async function findTicket(gateId: string, input: string) {
   return lookupTicket(gateId, input);
 }
 
-export async function validateTicket(gateId: string, input: string, method: "qr" | "manual") {
+/** Hora máxima hacia atrás de una lectura sin conexión que se sincroniza (la base aplica el mismo tope). */
+const OFFLINE_MAX_AGE_MS = 12 * 3_600_000;
+
+/**
+ * Valida una lectura. `scannedAt` (ms) solo lo envía el modo sin conexión al sincronizar lo que leyó
+ * sin señal: se acepta si es de las últimas 12 horas y no del futuro; si no, cuenta la hora actual.
+ */
+export async function validateTicket(gateId: string, input: string, method: "qr" | "manual", scannedAt?: number) {
   checkGate(gateId);
   checkInput(input);
   if (method !== "qr" && method !== "manual") throw new Error("Método inválido.");
-  return validateAtGate(gateId, input, method);
+  const now = Date.now();
+  const at =
+    typeof scannedAt === "number" && Number.isFinite(scannedAt) && scannedAt <= now && scannedAt >= now - OFFLINE_MAX_AGE_MS
+      ? new Date(scannedAt)
+      : undefined;
+  return validateAtGate(gateId, input, method, at);
+}
+
+/** Boletos del evento de la puerta, para validar si se cae la conexión. */
+export async function loadOfflineManifest(gateId: string) {
+  checkGate(gateId);
+  return getOfflineManifest(gateId);
 }
 
 /** Devuelve el error como dato: en producción Next oculta el mensaje de los errores lanzados. */

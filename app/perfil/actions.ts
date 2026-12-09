@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
 import { passwordErrorMessage } from "@/lib/authErrors";
+import { CAPTCHA_ERROR, captchaTokenOf } from "@/lib/captcha";
 import { DOC_RE } from "@/lib/passes";
 import { createClient } from "@/lib/supabase/server";
 
@@ -52,7 +53,12 @@ export async function changePassword(_prev: ProfileState, fd: FormData): Promise
   const hasPassword = (authUser.app_metadata.providers as string[] | undefined)?.includes("email") ?? true;
   if (hasPassword) {
     if (!current) return { error: "Escribe tu contraseña actual." };
-    const { error } = await supabase.auth.signInWithPassword({ email: authUser.email, password: current });
+    const { error } = await supabase.auth.signInWithPassword({
+      email: authUser.email,
+      password: current,
+      options: { captchaToken: captchaTokenOf(fd) },
+    });
+    if (error?.code === "captcha_failed") return { error: CAPTCHA_ERROR };
     if (error) return { error: "La contraseña actual no es correcta." };
   }
 

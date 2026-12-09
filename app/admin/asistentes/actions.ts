@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { sendLater } from "@/lib/mail/send";
 import { buildCancelledMails, buildIssuedMails } from "@/lib/mail/tickets";
-import { isPassType } from "@/lib/passes";
+import { notifyWaitlistLater } from "@/lib/mail/waitlist";
+import { isPassName } from "@/lib/passes";
 import { createClient } from "@/lib/supabase/server";
 import type { PassType } from "@/lib/types";
 
@@ -29,7 +30,7 @@ export async function createReservation(_prev: ReservationState, fd: FormData): 
   const input = {
     holder: text(fd, "holder"),
     doc: text(fd, "doc").toUpperCase(),
-    pass: text(fd, "pass") as PassType,
+    pass: text(fd, "pass").replace(/\s+/g, " ") as PassType,
     zone: text(fd, "zone"),
     gateId: text(fd, "gateId"),
     adult: fd.get("adult") === "on",
@@ -39,7 +40,7 @@ export async function createReservation(_prev: ReservationState, fd: FormData): 
   const fields: NonNullable<ReservationState>["fields"] = {};
   if (!input.holder || input.holder.length > 120) fields.holder = "Escribe el nombre del titular.";
   if (!/^[0-9A-Z.\-]{5,20}$/.test(input.doc)) fields.doc = "Documento inválido (solo números, letras, puntos y guiones).";
-  if (!isPassType(input.pass)) fields.pass = "Elige un tipo de pase.";
+  if (!isPassName(input.pass)) fields.pass = "Escribe el tipo de pase (máx. 40 caracteres).";
   if (!input.zone || input.zone.length > 80) fields.zone = "Indica la zona.";
   if (input.gateId && !isId(input.gateId)) fields.gateId = "Puerta inválida.";
   if (input.ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.ownerEmail)) fields.ownerEmail = "Correo inválido.";
@@ -100,12 +101,14 @@ export async function setTicketCancelled(code: string, cancelled: boolean): Prom
     .update({ status: cancelled ? "Cancelado" : "Confirmado" })
     .eq("code", code)
     .eq("status", cancelled ? "Confirmado" : "Cancelado")
-    .select("id");
+    .select("id, event_id");
   if (error) return { error: error.code === "P0001" ? error.message : `No se pudo actualizar el boleto: ${error.message}` };
   if (!data?.length) return { error: "El boleto cambió de estado mientras tanto. Recarga la página." };
 
   // Aviso al dueño (si tiene cuenta): cancelado, o confirmación con el QR si se reactivó.
   sendLater(() => (cancelled ? buildCancelledMails(supabase, [code]) : buildIssuedMails(supabase, [code])));
+  // Se liberó un lugar: aviso a la lista de espera.
+  if (cancelled) notifyWaitlistLater(data[0].event_id);
 
   revalidatePath("/admin", "layout");
   return {};

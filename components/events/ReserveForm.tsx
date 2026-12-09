@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import { reserveTickets } from "@/app/(public)/eventos/[slug]/actions";
+import Captcha from "@/components/ui/Captcha";
 import { formatPrice } from "@/lib/passes";
-import type { PassOffer } from "@/lib/types";
+import type { PublicPass } from "@/lib/types";
 
 const inputCls =
   "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[13px] text-ink outline-none transition-colors placeholder:text-faint focus:border-brand focus:ring-3 focus:ring-brand/12";
@@ -12,7 +13,7 @@ const inputCls =
 type Props = {
   eventId: string;
   slug: string;
-  passes: PassOffer[];
+  passes: PublicPass[];
   /** Cuántos boletos más puede reservar esta cuenta (máximo por cuenta − los que ya tiene, sin pasar el aforo libre). */
   remaining: number;
   buyer: { name: string; doc: string | null };
@@ -22,9 +23,12 @@ type Props = {
 /** Reserva de boletos: pase, cantidad y titular de cada boleto (el primero, quien compra). */
 export default function ReserveForm({ eventId, slug, passes, remaining, buyer, userCancellable }: Props) {
   const [state, action, pending] = useActionState(reserveTickets, undefined);
-  const [pass, setPass] = useState(passes[0].pass);
+  // Primer pase que aún tenga lugares (left null = sin tope propio).
+  const [pass, setPass] = useState((passes.find((p) => p.left !== 0) ?? passes[0]).pass);
   const [qty, setQty] = useState(1);
   const offer = passes.find((p) => p.pass === pass) ?? passes[0];
+  // Cantidad máxima: lo que le queda a la cuenta, sin pasar lo que queda del pase elegido.
+  const maxQty = Math.max(1, offer.left === null ? remaining : Math.min(remaining, offer.left));
 
   if (state?.codes) {
     return (
@@ -71,30 +75,51 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
       <fieldset>
         <legend className="mb-2 text-[12px] font-bold text-ink">Tipo de pase</legend>
         <div className="space-y-2">
-          {passes.map((p) => (
-            <label
-              key={p.pass}
-              className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
-                p.pass === pass ? "border-brand bg-brand-surface" : "border-slate-200 bg-white hover:border-slate-300"
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <input type="radio" name="pass" value={p.pass} checked={p.pass === pass} onChange={() => setPass(p.pass)} className="accent-brand" />
-                <span>
-                  <span className="block text-[13px] font-extrabold text-ink">{p.pass}</span>
-                  <span className="block text-[11px] text-muted">{p.zone}</span>
+          {passes.map((p) => {
+            const soldOut = p.left === 0;
+            return (
+              <label
+                key={p.pass}
+                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
+                  soldOut
+                    ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
+                    : p.pass === pass
+                      ? "cursor-pointer border-brand bg-brand-surface"
+                      : "cursor-pointer border-slate-200 bg-white hover:border-slate-300"
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="pass"
+                    value={p.pass}
+                    checked={p.pass === pass}
+                    disabled={soldOut}
+                    onChange={() => {
+                      setPass(p.pass);
+                      setQty(1);
+                    }}
+                    className="accent-brand"
+                  />
+                  <span>
+                    <span className="block text-[13px] font-extrabold text-ink">{p.pass}</span>
+                    <span className="block text-[11px] text-muted">
+                      {p.zone}
+                      {soldOut ? " · Agotado" : p.left !== null && p.left <= 20 ? ` · Quedan ${p.left}` : ""}
+                    </span>
+                  </span>
                 </span>
-              </span>
-              <span className="text-[13px] font-extrabold text-ink">{formatPrice(p.price)}</span>
-            </label>
-          ))}
+                <span className={`text-[13px] font-extrabold ${soldOut ? "text-muted line-through" : "text-ink"}`}>{formatPrice(p.price)}</span>
+              </label>
+            );
+          })}
         </div>
       </fieldset>
 
       <label className="block">
         <span className="mb-1.5 block text-[12px] font-bold text-ink">Cantidad</span>
         <select value={qty} onChange={(e) => setQty(Number(e.target.value))} className={`${inputCls} cursor-pointer`}>
-          {Array.from({ length: remaining }, (_, i) => i + 1).map((n) => (
+          {Array.from({ length: maxQty }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
               {n} {n === 1 ? "boleto" : "boletos"}
             </option>
@@ -138,6 +163,8 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
         <span className="text-[12.5px] font-semibold text-muted">Total</span>
         <span className="text-[18px] font-extrabold text-ink">{formatPrice(offer.price * qty)}</span>
       </div>
+
+      <Captcha resetKey={state} />
 
       <button
         type="submit"

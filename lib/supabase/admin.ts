@@ -3,8 +3,10 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 /**
- * Cliente con la clave secreta de Supabase (salta RLS). SOLO para tareas sin usuario en sesión,
- * como el cron de recordatorios. Nunca lo uses en acciones que dispara un usuario.
+ * Cliente con la clave secreta de Supabase (salta RLS). SOLO para tareas del sistema que no deciden
+ * nada con datos del usuario: el cron de recordatorios y los correos que siguen a una operación que la
+ * base ya validó (aviso a la lista de espera, correo a quien recibe un boleto transferido).
+ * Nunca lo uses para leer o escribir lo que un usuario pidió: eso va con su sesión y RLS.
  * Clave: Supabase → Project Settings → API Keys → "secret" (o la antigua "service_role").
  */
 export function createAdminClient() {

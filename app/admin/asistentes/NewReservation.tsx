@@ -1,14 +1,17 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
-import { DEFAULT_PASS_ZONE as PASS_ZONE } from "@/lib/passes";
-import type { PassType } from "@/lib/types";
+import { PASS_NAME_MAX } from "@/lib/passes";
 import { Button, FormError, FormField, Modal, inputCls } from "../_components/ui";
 import { createReservation } from "./actions";
 
 export type GateOption = { id: string; name: string; zone: string };
+/** Pase del evento, para sugerirlo con su zona. */
+export type PassOption = { pass: string; zone: string };
 
-export default function NewReservation({ eventId, eventName, gates, disabledReason }: { eventId: string; eventName: string; gates: GateOption[]; disabledReason?: string }) {
+type FormProps = { eventId: string; eventName: string; gates: GateOption[]; passes: PassOption[] };
+
+export default function NewReservation({ disabledReason, ...props }: FormProps & { disabledReason?: string }) {
   const [open, setOpen] = useState(false);
   // Cada apertura monta un formulario nuevo (sin el estado de la reserva anterior).
   const [round, setRound] = useState(0);
@@ -26,14 +29,16 @@ export default function NewReservation({ eventId, eventName, gates, disabledReas
       >
         ＋ Nueva Reserva
       </Button>
-      {open && <ReservationForm key={round} eventId={eventId} eventName={eventName} gates={gates} onClose={() => setOpen(false)} />}
+      {open && <ReservationForm key={round} {...props} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function ReservationForm({ eventId, eventName, gates, onClose }: { eventId: string; eventName: string; gates: GateOption[]; onClose: () => void }) {
+function ReservationForm({ eventId, eventName, gates, passes, onClose }: FormProps & { onClose: () => void }) {
   const [state, action, saving] = useActionState(createReservation, undefined);
-  const [zone, setZone] = useState(PASS_ZONE.General);
+  const first = passes[0] ?? { pass: "General", zone: "Acceso General" };
+  const [pass, setPass] = useState(first.pass);
+  const [zone, setZone] = useState(first.zone);
   const f = state?.fields ?? {};
 
   if (state?.code) {
@@ -74,12 +79,26 @@ function ReservationForm({ eventId, eventName, gates, onClose }: { eventId: stri
         <FormField label="Documento (cédula)" error={f.doc}>
           <input name="doc" required maxLength={20} placeholder="1020304050" className={`${inputCls} font-mono`} />
         </FormField>
-        <FormField label="Tipo de pase" error={f.pass}>
-          <select name="pass" defaultValue="General" onChange={(e) => setZone(PASS_ZONE[e.target.value as PassType])} className={`${inputCls} cursor-pointer`}>
-            {(Object.keys(PASS_ZONE) as PassType[]).map((p) => (
-              <option key={p}>{p}</option>
+        <FormField label="Tipo de pase" error={f.pass} hint="Un pase del evento u otro (p. ej. Cortesía, Prensa).">
+          <input
+            name="pass"
+            required
+            list="event-passes"
+            maxLength={PASS_NAME_MAX}
+            value={pass}
+            onChange={(e) => {
+              setPass(e.target.value);
+              // Al elegir un pase del evento se propone su zona.
+              const known = passes.find((p) => p.pass === e.target.value);
+              if (known) setZone(known.zone);
+            }}
+            className={inputCls}
+          />
+          <datalist id="event-passes">
+            {passes.map((p) => (
+              <option key={p.pass} value={p.pass} />
             ))}
-          </select>
+          </datalist>
         </FormField>
         <FormField label="Zona" error={f.zone}>
           <input name="zone" required maxLength={80} value={zone} onChange={(e) => setZone(e.target.value)} className={inputCls} />

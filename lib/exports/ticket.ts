@@ -88,6 +88,32 @@ function nextDay(iso: string) {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10).replace(/-/g, "");
 }
 
+/** Colombia no tiene horario de verano: siempre UTC−5. */
+const BOGOTA_OFFSET_H = 5;
+
+/** "2026-10-24" + "20:00:00" (hora de Colombia) → Date en UTC. */
+function bogotaDate(day: string, time: string) {
+  const [y, m, d] = day.split("-").map(Number);
+  const [hh, mm] = time.split(":").map(Number);
+  return new Date(Date.UTC(y, m - 1, d, hh + BOGOTA_OFFSET_H, mm));
+}
+
+/** Date → "20261025T010000Z" */
+const icsUtc = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+
+/**
+ * DTSTART/DTEND del evento. Con hora: inicio el primer día a esa hora; fin el último día a la hora
+ * de cierre (o 23:59 si no tiene), y si eso queda antes del inicio es que termina pasada la medianoche.
+ * Sin hora: evento de día completo.
+ */
+function icsRange(e: TicketFile["event"]): string[] {
+  if (!e.startTime) return [`DTSTART;VALUE=DATE:${e.startsOn.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${nextDay(e.endsOn)}`];
+  const start = bogotaDate(e.startsOn, e.startTime);
+  const end = bogotaDate(e.endsOn, e.endTime ?? "23:59");
+  if (end <= start) end.setUTCDate(end.getUTCDate() + 1);
+  return [`DTSTART:${icsUtc(start)}`, `DTEND:${icsUtc(end)}`];
+}
+
 export function calendarFile(t: TicketFile) {
   const place = t.event.city ? `${t.event.venue}, ${t.event.city}` : t.event.venue;
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -100,8 +126,7 @@ export function calendarFile(t: TicketFile) {
     "BEGIN:VEVENT",
     `UID:${t.code}@eventsmart`,
     `DTSTAMP:${stamp}`,
-    `DTSTART;VALUE=DATE:${t.event.startsOn.replace(/-/g, "")}`,
-    `DTEND;VALUE=DATE:${nextDay(t.event.endsOn)}`,
+    ...icsRange(t.event),
     `SUMMARY:${ics(t.event.name)}`,
     `LOCATION:${ics(place)}`,
     `DESCRIPTION:${ics(`Boleto ${t.code} · ${t.pass} · ${t.zone}${t.gate ? ` · ${t.gate}` : ""}. Lleva tu QR desde Mis Boletos.`)}`,

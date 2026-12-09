@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { register } from "@/app/(auth)/actions";
+import Captcha from "@/components/ui/Captcha";
 import { AuthTitle } from "./AuthShell";
 import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
 
@@ -110,6 +111,7 @@ export default function RegisterForm() {
           </span>
         </label>
 
+        <Captcha resetKey={state} />
         <div className="pt-1">
           <SubmitButton pending={pending}>Crear Cuenta →</SubmitButton>
         </div>
