@@ -163,6 +163,21 @@ create trigger on_auth_user_email_changed
   after update of email on auth.users
   for each row execute function public.sync_profile_email();
 
+-- profiles.email es solo una copia de auth.users: nadie la edita por la API (ni el dueño ni el admin).
+-- Importa porque los correos de boletos se envían a esta dirección; si fuera editable, cualquiera
+-- podría usar el SMTP de la app para mandar correos a terceros.
+create or replace function public.pin_profile_email() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.email := (select u.email from auth.users u where u.id = new.id);
+  return new;
+end $$;
+
+drop trigger if exists before_profile_email_update on public.profiles;
+create trigger before_profile_email_update
+  before update of email on public.profiles
+  for each row execute function public.pin_profile_email();
+
 -- Mismo bloqueo que las llaves foráneas, pero con un mensaje claro para quien intente el borrado.
 -- Se dispara también cuando se borra el usuario de auth.users (el perfil cae en cascada).
 create or replace function public.prevent_profile_delete() returns trigger

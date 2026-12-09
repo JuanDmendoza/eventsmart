@@ -1,5 +1,6 @@
 import "server-only";
 
+import { after } from "next/server";
 import nodemailer, { type Transporter } from "nodemailer";
 import type Mail from "nodemailer/lib/mailer";
 
@@ -15,6 +16,9 @@ import type Mail from "nodemailer/lib/mailer";
 let transporter: Transporter | null = null;
 
 export const mailEnabled = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+
+/** En producción, sin APP_URL los enlaces de los correos apuntarían a localhost: mejor no enviar. */
+const appUrlMissing = () => process.env.NODE_ENV === "production" && !process.env.APP_URL;
 
 function getTransporter() {
   if (!transporter) {
@@ -48,6 +52,10 @@ export async function sendMail(outgoing: OutgoingMail): Promise<boolean> {
     console.info(`[correo] SMTP sin configurar: no se envió "${mail.subject}".`);
     return false;
   }
+  if (appUrlMissing()) {
+    console.error(`[correo] Falta APP_URL en producción: no se envió "${mail.subject}" (sus enlaces irían a localhost).`);
+    return false;
+  }
   try {
     await getTransporter().sendMail({
       from: process.env.MAIL_FROM || `EventSmart <${process.env.SMTP_USER}>`,
@@ -58,6 +66,22 @@ export async function sendMail(outgoing: OutgoingMail): Promise<boolean> {
     console.error(`[correo] No se pudo enviar "${mail.subject}": ${err instanceof Error ? err.message : err}`);
     return false;
   }
+}
+
+/**
+ * Arma y envía correos DESPUÉS de responder. Armarlos lee la base y genera los QR, y eso puede fallar
+ * (p. ej. sin TICKET_QR_SECRET): aquí el fallo solo queda en el log y nunca cambia el resultado de la
+ * acción, que ya guardó la reserva o la cancelación. En server actions, after() aún puede leer las cookies.
+ */
+export function sendLater(build: () => Promise<OutgoingMail[]>) {
+  after(async () => {
+    try {
+      const mails = await build();
+      await Promise.all(mails.map(sendMail));
+    } catch (err) {
+      console.error(`[correo] No se pudieron preparar los correos: ${err instanceof Error ? err.message : err}`);
+    }
+  });
 }
 
 /** URL pública de la app, para los enlaces de los correos. */

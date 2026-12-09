@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { sendMail } from "@/lib/mail/send";
+import { sendLater } from "@/lib/mail/send";
 import { buildCancelledMails } from "@/lib/mail/tickets";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,8 +19,7 @@ export async function cancelMyTicket(code: string): Promise<{ error?: string }> 
     return { error: "No se pudo cancelar el boleto. Intenta de nuevo." };
   }
 
-  const mails = await buildCancelledMails(supabase, [code]);
-  after(() => Promise.all(mails.map(sendMail)));
+  sendLater(() => buildCancelledMails(supabase, [code]));
 
   revalidatePath("/mis-boletos");
   revalidatePath("/admin", "layout");

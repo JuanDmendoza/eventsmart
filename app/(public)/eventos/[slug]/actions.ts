@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { sendMail } from "@/lib/mail/send";
+import { sendLater } from "@/lib/mail/send";
 import { buildIssuedMails } from "@/lib/mail/tickets";
 import { DOC_RE, isPassType } from "@/lib/passes";
 import { createClient } from "@/lib/supabase/server";
@@ -48,9 +47,8 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
   }
 
   const codes = data as string[];
-  // Confirmación con los QR: se arma ahora (con la sesión del cliente) y se envía después de responder.
-  const mails = await buildIssuedMails(supabase, codes);
-  after(() => Promise.all(mails.map(sendMail)));
+  // Confirmación con los QR, después de responder (un fallo del correo no afecta la reserva).
+  sendLater(() => buildIssuedMails(supabase, codes));
 
   revalidatePath("/mis-boletos");
   revalidatePath("/");

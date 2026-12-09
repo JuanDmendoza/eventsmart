@@ -2,9 +2,8 @@
 
 import { createHash, randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { requireRole } from "@/lib/auth";
-import { sendMail } from "@/lib/mail/send";
+import { sendLater } from "@/lib/mail/send";
 import { buildCancelledMails, buildIssuedMails } from "@/lib/mail/tickets";
 import { isPassType } from "@/lib/passes";
 import { createClient } from "@/lib/supabase/server";
@@ -79,10 +78,7 @@ export async function createReservation(_prev: ReservationState, fd: FormData): 
     });
     if (!error) {
       // Si el boleto quedó a nombre de una cuenta, el cliente recibe la confirmación con su QR.
-      if (ownerRes?.data) {
-        const mails = await buildIssuedMails(supabase, [code]);
-        after(() => Promise.all(mails.map(sendMail)));
-      }
+      if (ownerRes?.data) sendLater(() => buildIssuedMails(supabase, [code]));
       revalidatePath("/admin", "layout");
       return { code };
     }
@@ -109,8 +105,7 @@ export async function setTicketCancelled(code: string, cancelled: boolean): Prom
   if (!data?.length) return { error: "El boleto cambió de estado mientras tanto. Recarga la página." };
 
   // Aviso al dueño (si tiene cuenta): cancelado, o confirmación con el QR si se reactivó.
-  const mails = cancelled ? await buildCancelledMails(supabase, [code]) : await buildIssuedMails(supabase, [code]);
-  after(() => Promise.all(mails.map(sendMail)));
+  sendLater(() => (cancelled ? buildCancelledMails(supabase, [code]) : buildIssuedMails(supabase, [code])));
 
   revalidatePath("/admin", "layout");
   return {};
