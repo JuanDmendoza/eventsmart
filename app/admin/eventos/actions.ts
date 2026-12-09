@@ -10,7 +10,8 @@ import { createClient } from "@/lib/supabase/server";
 import { PASS_TYPES } from "@/lib/passes";
 import type { EventStatus, PassOffer } from "@/lib/types";
 
-export type EventFormState = { error?: string; fields?: Partial<Record<FieldName, string>> } | undefined;
+/** `savedId`: el evento quedó creado aunque algo posterior falló; el formulario lo usa para que reintentar actualice en vez de duplicar. */
+export type EventFormState = { error?: string; fields?: Partial<Record<FieldName, string>>; savedId?: string } | undefined;
 
 type FieldName = "name" | "slug" | "venue" | "city" | "startsOn" | "endsOn" | "capacity" | "image" | "description" | "maxPerUser" | "passes";
 
@@ -28,7 +29,14 @@ const todayInColombia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Amer
  * (directo a Cloudinary, sin pasar por el límite de tamaño de las server actions);
  * aquí solo llega su URL pública.
  */
-export async function saveEvent(_prev: EventFormState, fd: FormData): Promise<EventFormState> {
+export async function saveEvent(prev: EventFormState, fd: FormData): Promise<EventFormState> {
+  const result = await saveEventOnce(prev, fd);
+  // Conserva el id del evento ya creado aunque el siguiente intento falle por otra cosa.
+  const id = text(fd, "id");
+  return result && id && !result.savedId ? { ...result, savedId: id } : result;
+}
+
+async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<EventFormState> {
   await requireRole("admin");
 
   const id = text(fd, "id") || null;
@@ -55,9 +63,12 @@ export async function saveEvent(_prev: EventFormState, fd: FormData): Promise<Ev
   let passError: string | undefined;
   PASS_TYPES.forEach((pass, i) => {
     if (fd.get(`pass_${i}_on`) !== "on") return;
-    const price = Number(text(fd, `pass_${i}_price`).replace(/[.\s]/g, ""));
+    const raw = text(fd, `pass_${i}_price`).replace(/[.\s]/g, "");
+    const price = Number(raw);
     const zone = text(fd, `pass_${i}_zone`);
-    if (!Number.isInteger(price) || price < 0 || price > 100_000_000) passError = `Precio inválido para ${pass}.`;
+    // Vacío no es "gratis": Number("") daría 0. Para un pase gratis hay que escribir 0.
+    if (raw === "") passError = `Escribe el precio de ${pass} (0 si es gratis).`;
+    else if (!Number.isInteger(price) || price < 0 || price > 100_000_000) passError = `Precio inválido para ${pass}.`;
     else if (!zone || zone.length > 80) passError = `Indica la zona de ${pass}.`;
     else passes.push({ pass, price, zone });
   });
@@ -119,7 +130,10 @@ export async function saveEvent(_prev: EventFormState, fd: FormData): Promise<Ev
       : Promise.resolve({ error: null }),
   ]);
   const passSaveError = del.error ?? up.error;
-  if (passSaveError) return { error: `El evento se guardó, pero no los pases: ${passSaveError.message}` };
+  if (passSaveError) {
+    revalidatePath("/admin/eventos", "layout");
+    return { error: `El evento se guardó, pero no los pases: ${passSaveError.message}. Revisa y guarda de nuevo.`, savedId: saved.id };
+  }
 
   // Si se reemplazó o quitó la imagen, se borra la anterior para no dejar archivos huérfanos.
   const oldId = previousImage !== input.image_url ? eventImagePublicId(previousImage) : null;

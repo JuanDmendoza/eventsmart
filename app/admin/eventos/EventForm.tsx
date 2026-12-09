@@ -53,8 +53,10 @@ function Field({ label, error, hint, children }: { label: string; error?: string
 }
 
 export default function EventForm({ initial }: { initial?: EventInput }) {
-  const editing = Boolean(initial?.id);
   const [state, formAction, saving] = useActionState(saveEvent, undefined);
+  // Si el evento se creó pero falló algo después (los pases), reintentar debe actualizarlo, no crear otro.
+  const eventId = initial?.id ?? state?.savedId;
+  const editing = Boolean(eventId);
 
   const [slug, setSlug] = useState(initial?.slug ?? "");
   const slugTouched = useRef(editing); // al editar, el identificador no se recalcula solo
@@ -135,7 +137,7 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      {initial?.id && <input type="hidden" name="id" value={initial.id} />}
+      {eventId && <input type="hidden" name="id" value={eventId} />}
 
       {initial?.status === "done" && (
         <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-[12.5px] text-muted">
