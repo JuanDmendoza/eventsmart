@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import NavAccount, { NavUserLinks } from "@/components/layout/NavAccount";
 import Navbar from "@/components/layout/Navbar";
 import SiteFooter from "@/components/layout/SiteFooter";
+import CancelTicketButton from "@/components/tickets/CancelTicketButton";
 import { CapacityCard, CapacityGlass } from "@/components/tickets/CapacityCard";
 import MobileTabBar from "@/components/tickets/MobileTabBar";
 import TicketCard, { CalendarIcon, DownloadIcon, ticketFile } from "@/components/tickets/TicketCard";
@@ -96,6 +97,11 @@ async function MisBoletos() {
                 >
                   <CalendarIcon /> Agregar al calendario
                 </a>
+                {featured.cancellable && (
+                  <div className="text-center">
+                    <CancelTicketButton code={featured.code} className="py-2 text-[12.5px]" />
+                  </div>
+                )}
                 {capacity && (
                   <div className="pt-2">
                     <CapacityCard capacity={capacity} gate={featured.gate} />
@@ -106,7 +112,7 @@ async function MisBoletos() {
           ) : (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
               <p className="text-[16px] font-extrabold text-ink">No tienes boletos activos</p>
-              <p className="mt-1 text-[12.5px] text-muted">Cuando compres un boleto aparecerá aquí con su código QR de acceso.</p>
+              <p className="mt-1 text-[12.5px] text-muted">Cuando reserves un boleto aparecerá aquí con su código QR de acceso.</p>
               <Link
                 href="/"
                 className="mt-5 inline-block rounded-lg bg-brand px-4 py-2.5 text-[12.5px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] hover:bg-brand-dark"

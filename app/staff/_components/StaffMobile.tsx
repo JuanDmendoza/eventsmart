@@ -191,7 +191,7 @@ export function ResultCard({ r }: { r: Validation }) {
           <span className="flex size-10 items-center justify-center rounded-full bg-white/25 text-xl font-black">{m.icon}</span>
           <div>
             <p className="text-[17px] font-extrabold leading-tight">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : m.title}
+              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : m.title}
             </p>
             <p className="text-[11.5px] font-semibold text-white/85">{t ? `${t.pass} • ${t.code}` : m.sub}</p>
           </div>

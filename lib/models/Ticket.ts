@@ -49,11 +49,6 @@ export class Ticket {
     return this.pass !== "General";
   }
 
-  /** Contenido a codificar en el QR. */
-  get qrPayload(): string {
-    return `${Ticket.QR_PREFIX}${this.code}`;
-  }
-
   toJSON(): TicketData {
     return { code: this.code, holder: this.holder, doc: this.doc, pass: this.pass, zone: this.zone, gate: this.gate, adult: this.adult };
   }

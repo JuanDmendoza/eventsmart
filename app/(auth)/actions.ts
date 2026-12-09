@@ -2,12 +2,28 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { homeFor } from "@/lib/auth";
+import { afterLogin } from "@/lib/auth";
+import { passwordErrorMessage } from "@/lib/authErrors";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/cookies";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
 
-export type AuthState = { error?: string; info?: string } | undefined;
+export type AuthState = { error?: string; info?: string; unconfirmedEmail?: string } | undefined;
+
+/** Origen público de la petición ("https://eventsmart.co"), para los enlaces que Supabase envía por correo. */
+async function requestOrigin() {
+  const h = await headers();
+  return h.get("origin") ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+}
+
+/** URL de regreso de los enlaces de Supabase (confirmación, recuperación, Google). */
+async function callbackUrl(next: string | null) {
+  const callback = new URL("/auth/callback", await requestOrigin());
+  if (next) callback.searchParams.set("next", next);
+  return callback.toString();
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Solo rutas internas, para que `?next=` no sirva de redirección abierta. */
 const safeNext = (value: FormDataEntryValue | null) => {
@@ -32,7 +48,10 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   const supabase = await createClient({ sessionOnly: !remember });
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error || !data.user) {
-    return { error: error?.code === "email_not_confirmed" ? "Confirma tu correo antes de iniciar sesión." : "Correo o contraseña incorrectos." };
+    if (error?.code === "email_not_confirmed") {
+      return { error: "Confirma tu correo antes de iniciar sesión. Revisa tu bandeja de entrada (y spam).", unconfirmedEmail: email };
+    }
+    return { error: "Correo o contraseña incorrectos." };
   }
 
   const { data: profile, error: profileError } = await supabase.from("profiles").select("role, active").eq("id", data.user.id).single();
@@ -46,11 +65,7 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
     await supabase.auth.signOut();
     return { error: "Tu cuenta está desactivada. Escríbenos desde Contacto si crees que es un error." };
   }
-  const home = homeFor((profile?.role as UserRole) ?? "user");
-  const next = safeNext(formData.get("next"));
-
-  // Solo se respeta `next` si cae dentro de la zona del rol (un cliente no va a /admin).
-  redirect(next && (next.startsWith(home) || home === "/admin") ? next : home);
+  redirect(afterLogin((profile?.role as UserRole) ?? "user", safeNext(formData.get("next"))));
 }
 
 export async function register(_prev: AuthState, formData: FormData): Promise<AuthState> {
@@ -67,7 +82,7 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data: { full_name: fullName } },
+    options: { data: { full_name: fullName }, emailRedirectTo: await callbackUrl(null) },
   });
 
   if (error) {
@@ -75,7 +90,7 @@ export async function register(_prev: AuthState, formData: FormData): Promise<Au
   }
 
   // Si el proyecto exige confirmar el correo, Supabase no devuelve sesión todavía.
-  if (!data.session) return { info: "Te enviamos un correo para confirmar tu cuenta." };
+  if (!data.session) return { info: `Te enviamos un correo a ${email} para confirmar tu cuenta. Ábrelo desde este dispositivo.` };
 
   redirect("/mis-boletos");
 }
@@ -93,18 +108,61 @@ export async function logout() {
  * <origen>/auth/callback en Authentication → URL Configuration → Redirect URLs.
  */
 export async function loginWithGoogle(formData: FormData) {
-  const h = await headers();
-  const origin = h.get("origin") ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
-  const next = safeNext(formData.get("next"));
-  const callback = new URL("/auth/callback", origin);
-  if (next) callback.searchParams.set("next", next);
+  const callback = await callbackUrl(safeNext(formData.get("next")));
 
   await rememberSession(true);
   const supabase = await createClient({ sessionOnly: false });
-  const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: callback.toString() } });
+  const { data, error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: callback } });
   if (error || !data.url) {
     console.error(`[google] No se pudo iniciar el acceso con Google: ${error?.message ?? "sin URL"}`);
     redirect("/login?error=google");
   }
   redirect(data.url);
 }
+
+/** Reenvía el correo de confirmación de una cuenta que aún no lo confirmó. */
+export async function resendConfirmation(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { error: "Correo inválido." };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: await callbackUrl(null) } });
+  if (error) {
+    console.error(`[confirmación] ${error.code}: ${error.message}`);
+    return { error: error.status === 429 ? "Espera un momento antes de pedir otro correo." : "No se pudo reenviar el correo. Intenta más tarde." };
+  }
+  return { info: `Te reenviamos el correo de confirmación a ${email}.` };
+}
+
+/**
+ * Pide el enlace para crear una contraseña nueva. Siempre responde lo mismo, exista o no la cuenta,
+ * para no revelar qué correos están registrados.
+ */
+export async function requestPasswordReset(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { error: "Escribe un correo válido." };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: await callbackUrl("/restablecer") });
+  if (error) {
+    console.error(`[recuperar] ${error.code}: ${error.message}`);
+    if (error.status === 429) return { error: "Ya pedimos varios enlaces seguidos. Espera unos minutos e intenta de nuevo." };
+  }
+  return { info: "Si hay una cuenta con ese correo, te enviamos un enlace para crear una contraseña nueva. Revisa también la carpeta de spam." };
+}
+
+/** Guarda la contraseña nueva de quien llegó desde el enlace de recuperación (ya con sesión). */
+export async function resetPassword(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  if (password.length < 8) return { error: "La contraseña debe tener al menos 8 caracteres." };
+  if (password !== confirm) return { error: "Las contraseñas no coinciden." };
+
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims) return { error: "El enlace venció. Pide uno nuevo desde ¿Olvidaste tu contraseña?" };
+
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { error: passwordErrorMessage(error.code) };
+
+  redirect("/perfil?clave=actualizada");
+}
+

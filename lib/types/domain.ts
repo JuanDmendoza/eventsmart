@@ -49,7 +49,18 @@ export type EventInput = {
   endsOn: string;
   capacity: number;
   imageUrl: string | null;
+  /** Texto de la ficha pública del evento. */
+  description: string;
+  /** Máximo de boletos vigentes que una cuenta puede tener para el evento. */
+  maxPerUser: number;
+  /** Si el cliente puede cancelar sus boletos sin usar antes del día del evento. */
+  userCancellable: boolean;
+  /** Pases a la venta al público; un pase ausente no se vende. */
+  passes: PassOffer[];
 };
+
+/** Un pase a la venta: precio en pesos colombianos (0 = gratis) y zona asignada al boleto. */
+export type PassOffer = { pass: PassType; price: number; zone: string };
 
 export type PassType = "General" | "VIP Lounge" | "VIP Gold" | "Fast-Track / Palco";
 export type AccessType = "VIP" | "General" | "Fast-Track / Palco";
@@ -89,7 +100,7 @@ export type ScanRecord = {
   id: number;
   status: ValidationStatus;
   /** Por qué se rechaza: boleto cancelado, falla de conexión o validación pausada por el admin. */
-  reason?: "cancelled" | "error" | "paused";
+  reason?: "cancelled" | "error" | "paused" | "forged";
   input: string;
   method: "qr" | "manual";
   /** Hora local "HH:MM:SS". */
@@ -129,6 +140,8 @@ export type IncidentReport = {
 /** Boleto del cliente en sesión, con su evento. */
 export type MyTicket = {
   code: string;
+  /** Contenido firmado del QR (ver lib/ticketQr.ts). */
+  qr: string;
   pass: PassType;
   zone: string;
   status: AttendeeStatus;
@@ -148,6 +161,8 @@ export type MyTicket = {
     dates: string;
     capacity: number;
   };
+  /** El cliente aún puede cancelarlo (sin usar, el evento lo permite y no ha empezado). */
+  cancellable: boolean;
 };
 
 export type UserRole = "admin" | "staff" | "user";

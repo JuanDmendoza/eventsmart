@@ -10,6 +10,7 @@ Next.js 16 (App Router, Cache Components) · Supabase (Auth + Postgres con RLS) 
 2. Copia `.env.example` a `.env` y completa:
    - `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Supabase → Project Settings → API).
    - `CLOUDINARY_URL` (Cloudinary → Settings → API Keys), con la forma `cloudinary://<api_key>:<api_secret>@<cloud_name>`.
+   - `TICKET_QR_SECRET`: clave aleatoria (mínimo 32 caracteres) con la que se firman los QR de los boletos. Genera una con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 3. En Supabase → SQL Editor, ejecuta `supabase/schema.sql` (es re-ejecutable) y, si quieres datos de prueba, `supabase/seed.sql`.
 4. Arranca: `npm run dev` y abre http://localhost:3000.
 
@@ -23,10 +24,26 @@ Para probar el escáner QR desde el celular en la red local: `npm run dev:https`
 
 Sin esto, el botón "Continuar con Google" vuelve al login con un aviso de error.
 
+### Correos
+
+Hay dos tipos de correo, y se configuran por separado:
+
+1. **Correos de la app** (confirmación de boletos con su QR, cancelaciones, recordatorio el día antes): salen por SMTP desde el servidor de Next. Completa `SMTP_USER` y `SMTP_PASS` en `.env`. Con Gmail, `SMTP_PASS` es una *contraseña de aplicación* (requiere verificación en 2 pasos). Sin SMTP la app funciona igual y solo deja un aviso en el log.
+2. **Correos de la cuenta** (confirmar registro, recuperar contraseña): los envía Supabase Auth. El SMTP incluido en Supabase solo permite unos pocos correos por hora, así que en Supabase → Authentication → **SMTP Settings** activa *Custom SMTP* con los mismos datos de Gmail (host `smtp.gmail.com`, puerto `465`).
+   - En Authentication → **Sign In / Providers → Email**, deja activo *Confirm email* para exigir confirmar el correo.
+   - En Authentication → **URL Configuration**, la *Site URL* debe ser la URL de la app y `http://localhost:3000/auth/callback` (más la de producción) debe estar en *Redirect URLs*: por ahí vuelven los enlaces de confirmación y de recuperación.
+
+**Recordatorios:** `GET /api/cron/recordatorios` con `Authorization: Bearer <CRON_SECRET>` avisa a quienes tienen boletos sin usar para eventos que empiezan mañana (cada boleto una sola vez). En Vercel corre solo cada día a las 9:00 (hora de Colombia) según `vercel.json`; en otro hosting prográmalo con cualquier cron. Necesita `SUPABASE_SECRET_KEY`.
+
 ## Funcionalidades
 
 - **Catálogo público** con filtros, y formulario de **contacto** que llega a Admin → Mensajes.
+- **Ficha del evento** (`/eventos/[slug]`) con descripción, precios por pase y lugares libres. El cliente con sesión **reserva** uno o varios boletos (un titular por boleto). No hay pasarela de pago: el precio es informativo y se paga en taquilla. El aforo y el máximo por cuenta los garantiza la base (`public.reserve_tickets`).
+- **Cancelación por el cliente** de sus boletos sin usar, hasta el día anterior al evento, si el evento lo permite.
 - **Mis boletos**: QR de acceso, descarga del boleto en PDF y archivo de calendario (.ics).
+- **Cuenta**: recuperar contraseña (`/recuperar`), reenviar el correo de confirmación desde el login, y **Mi perfil** (`/perfil`) para editar nombre, documento y contraseña.
+- **Correos**: confirmación de boletos con su QR, aviso de cancelación y recordatorio el día antes del evento.
+- **QR firmados**: el QR lleva `EVENTSMART:<código>.<firma HMAC>`. En puerta, un QR sin firma válida se rechaza como "QR no auténtico"; el ingreso manual por código o documento sigue disponible.
 - **Staff**: validación por QR (cámara o lector USB) o documento, historial de la puerta, e incidencias con fotos de evidencia.
 - **Admin**: dashboard, eventos, asistentes (reservas, cancelación, exportación CSV/Excel), accesos en vivo (puertas, pausa global de validación, incidencias), usuarios, mensajes y reportes (padrón en Excel, informe en PDF).
 
@@ -34,7 +51,7 @@ Sin esto, el botón "Continuar con Google" vuelve al login con un aviso de error
 
 | Rol | Entra a | Puede |
 | --- | --- | --- |
-| `user` | `/mis-boletos` | Ver sus boletos y su QR |
+| `user` | `/mis-boletos` | Reservar boletos, ver su QR y cancelarlos |
 | `staff` | `/staff` | Validar boletos en una puerta |
 | `admin` | `/admin` | Gestionar eventos, usuarios, asistentes y reportes |
 

@@ -2,7 +2,6 @@ import "server-only";
 
 import QRCode from "qrcode";
 import { BRAND, INK, MUTED, newPdf, pdfResponse } from "@/lib/exports/files";
-import { Ticket } from "@/lib/models";
 import type { TicketFile } from "@/lib/services/tickets";
 
 /* Archivos de un boleto: PDF imprimible con su QR y evento de calendario (.ics). */
@@ -40,7 +39,7 @@ export function ticketPdf(t: TicketFile) {
   }
 
   // QR (derecha): se dibujan los módulos como rectángulos, nítido a cualquier zoom.
-  const { modules } = QRCode.create(new Ticket(t.code, t.holder, t.doc, t.pass, t.zone, t.gate ?? "", t.adult).qrPayload, { errorCorrectionLevel: "H" });
+  const { modules } = QRCode.create(t.qr, { errorCorrectionLevel: "H" });
   const size = 200;
   const qx = w - 40 - 24 - size;
   const qy = y + 40;

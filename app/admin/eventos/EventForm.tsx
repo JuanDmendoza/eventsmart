@@ -6,7 +6,8 @@ import { COLOMBIA_CITIES } from "@/lib/colombiaCities";
 import { CATEGORY_GROUPS, EVENT_CATEGORIES, categoryInfo, type CategoryGroup } from "@/lib/eventCategories";
 import { MAX_IMAGE_BYTES, validateImage } from "@/lib/storage";
 import { uploadImage } from "@/lib/uploadImage";
-import type { EventInput, EventStatus } from "@/lib/types";
+import { DEFAULT_PASS_ZONE, PASS_TYPES, formatPrice } from "@/lib/passes";
+import type { EventInput, EventStatus, PassOffer } from "@/lib/types";
 import { Card } from "../_components/ui";
 import { discardImage, saveEvent, signImageUpload } from "./actions";
 
@@ -52,8 +53,10 @@ function Field({ label, error, hint, children }: { label: string; error?: string
 }
 
 export default function EventForm({ initial }: { initial?: EventInput }) {
-  const editing = Boolean(initial?.id);
   const [state, formAction, saving] = useActionState(saveEvent, undefined);
+  // Si el evento se creó pero falló algo después (los pases), reintentar debe actualizarlo, no crear otro.
+  const eventId = initial?.id ?? state?.savedId;
+  const editing = Boolean(eventId);
 
   const [slug, setSlug] = useState(initial?.slug ?? "");
   const slugTouched = useRef(editing); // al editar, el identificador no se recalcula solo
@@ -134,7 +137,7 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      {initial?.id && <input type="hidden" name="id" value={initial.id} />}
+      {eventId && <input type="hidden" name="id" value={eventId} />}
 
       {initial?.status === "done" && (
         <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-[12.5px] text-muted">
@@ -245,7 +248,7 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
               className={`${inputCls} ${f.capacity ? "border-rose-300" : "border-slate-200"}`}
             />
           </Field>
-          <Field label="Estado">
+          <Field label="Estado" hint="Solo los eventos Activos o En curso venden boletos al público.">
             <select name="status" defaultValue={initial?.status ?? "upcoming"} className={`${inputCls} cursor-pointer border-slate-200`}>
               {STATUS_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -254,6 +257,19 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
               ))}
             </select>
           </Field>
+
+          <div className="sm:col-span-2">
+            <Field label="Descripción (ficha pública)" error={f.description} hint="Se muestra en la página del evento. Máx. 4000 caracteres.">
+              <textarea
+                name="description"
+                rows={4}
+                maxLength={4000}
+                defaultValue={initial?.description}
+                placeholder="Line-up, horarios, recomendaciones de acceso…"
+                className={`${inputCls} resize-y ${f.description ? "border-rose-300" : "border-slate-200"}`}
+              />
+            </Field>
+          </div>
         </Card>
 
         <Card className="flex flex-col">
@@ -313,6 +329,8 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
         </Card>
       </div>
 
+      <SalesCard initial={initial} errors={f} />
+
       <div className="mt-5 flex justify-end gap-2.5">
         <Link href="/admin/eventos" className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-[12.5px] font-bold text-ink hover:bg-slate-50">
           Cancelar
@@ -326,5 +344,99 @@ export default function EventForm({ initial }: { initial?: EventInput }) {
         </button>
       </div>
     </form>
+  );
+}
+
+/** Reglas de venta al público y precio de cada tipo de pase. */
+function SalesCard({ initial, errors }: { initial?: EventInput; errors: Partial<Record<string, string>> }) {
+  // Evento nuevo: solo General marcado, para que el admin decida qué más vender.
+  const initialPasses: PassOffer[] = initial ? initial.passes : [{ pass: "General", price: 0, zone: DEFAULT_PASS_ZONE.General }];
+  const [enabled, setEnabled] = useState(() => PASS_TYPES.map((p) => initialPasses.some((x) => x.pass === p)));
+  const [prices, setPrices] = useState(() => PASS_TYPES.map((p) => String(initialPasses.find((x) => x.pass === p)?.price ?? "")));
+
+  return (
+    <Card className="mt-5">
+      <p className="text-[14px] font-extrabold text-ink">Venta al público</p>
+      <p className="mb-4 text-[12px] text-muted">
+        Los clientes reservan desde la página del evento. No hay pago en línea: el precio es informativo y se paga en taquilla.
+      </p>
+
+      {errors.passes && <p className="mb-3 text-[11.5px] font-semibold text-rose-600">{errors.passes}</p>}
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-left text-[12.5px]">
+          <thead>
+            <tr className="text-[11px] font-bold text-faint">
+              <th className="pb-2 pr-3">A la venta</th>
+              <th className="pb-2 pr-3">Pase</th>
+              <th className="pb-2 pr-3">Precio (COP)</th>
+              <th className="pb-2">Zona del boleto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {PASS_TYPES.map((pass, i) => {
+              const current = initialPasses.find((x) => x.pass === pass);
+              const price = Number(prices[i]);
+              return (
+                <tr key={pass} className={`border-t border-slate-100 ${enabled[i] ? "" : "opacity-55"}`}>
+                  <td className="py-2 pr-3">
+                    <input
+                      type="checkbox"
+                      name={`pass_${i}_on`}
+                      checked={enabled[i]}
+                      onChange={(e) => setEnabled((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
+                      className="size-4 cursor-pointer accent-brand"
+                      aria-label={`Vender ${pass}`}
+                    />
+                  </td>
+                  <td className="py-2 pr-3 font-bold text-ink">{pass}</td>
+                  <td className="py-2 pr-3">
+                    <input
+                      name={`pass_${i}_price`}
+                      inputMode="numeric"
+                      value={prices[i]}
+                      onChange={(e) => setPrices((prev) => prev.map((v, j) => (j === i ? e.target.value.replace(/[^0-9]/g, "") : v)))}
+                      disabled={!enabled[i]}
+                      placeholder="0 = gratis"
+                      className={`${inputCls} border-slate-200 font-mono`}
+                    />
+                    {enabled[i] && prices[i] !== "" && Number.isFinite(price) && (
+                      <span className="mt-0.5 block text-[10.5px] text-faint">{formatPrice(price)}</span>
+                    )}
+                  </td>
+                  <td className="py-2">
+                    <input
+                      name={`pass_${i}_zone`}
+                      maxLength={80}
+                      defaultValue={current?.zone ?? DEFAULT_PASS_ZONE[pass]}
+                      disabled={!enabled[i]}
+                      className={`${inputCls} border-slate-200`}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Máximo de boletos por cuenta" error={errors.maxPerUser}>
+          <input
+            type="number"
+            name="maxPerUser"
+            min={1}
+            max={20}
+            step={1}
+            defaultValue={initial?.maxPerUser ?? 4}
+            className={`${inputCls} ${errors.maxPerUser ? "border-rose-300" : "border-slate-200"}`}
+          />
+        </Field>
+        <label className="flex cursor-pointer items-center gap-2 self-end pb-2.5 text-[12.5px] font-semibold text-ink">
+          <input type="checkbox" name="userCancellable" defaultChecked={initial?.userCancellable ?? true} className="size-4 accent-brand" />
+          El cliente puede cancelar sus boletos sin usar (hasta el día anterior al evento)
+        </label>
+      </div>
+    </Card>
   );
 }

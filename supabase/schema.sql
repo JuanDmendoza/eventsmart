@@ -163,6 +163,21 @@ create trigger on_auth_user_email_changed
   after update of email on auth.users
   for each row execute function public.sync_profile_email();
 
+-- profiles.email es solo una copia de auth.users: nadie la edita por la API (ni el dueño ni el admin).
+-- Importa porque los correos de boletos se envían a esta dirección; si fuera editable, cualquiera
+-- podría usar el SMTP de la app para mandar correos a terceros.
+create or replace function public.pin_profile_email() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.email := (select u.email from auth.users u where u.id = new.id);
+  return new;
+end $$;
+
+drop trigger if exists before_profile_email_update on public.profiles;
+create trigger before_profile_email_update
+  before update of email on public.profiles
+  for each row execute function public.pin_profile_email();
+
 -- Mismo bloqueo que las llaves foráneas, pero con un mensaje claro para quien intente el borrado.
 -- Se dispara también cuando se borra el usuario de auth.users (el perfil cae en cascada).
 create or replace function public.prevent_profile_delete() returns trigger
@@ -253,6 +268,12 @@ begin
   if auth.uid() is null or app_role() = 'admin' then
     return new;
   end if;
+  -- El dueño cancela su propio boleto sin usar (solo vía public.cancel_my_ticket: los clientes no
+  -- tienen política de UPDATE sobre tickets).
+  if old.owner_id = auth.uid() and old.status = 'Confirmado' and new.status = 'Cancelado'
+     and (to_jsonb(new) - 'status') is not distinct from (to_jsonb(old) - 'status') then
+    return new;
+  end if;
   if old.status <> 'Confirmado' or new.status <> 'Ingresado'
      or (to_jsonb(new) - 'status') is distinct from (to_jsonb(old) - 'status') then
     raise exception 'El staff solo puede marcar como ingresado un boleto confirmado.'
@@ -326,8 +347,229 @@ create policy contact_insert on public.contact_messages for insert to anon, auth
   with check ((user_id is null or user_id = auth.uid()) and not handled);
 create policy contact_admin_select on public.contact_messages for select
   using (app_role() = 'admin');
+
+-- Hash (SHA-256) de la IP de quien envía, calculado por el servidor de la app; nunca la IP en claro.
+alter table public.contact_messages add column if not exists ip_hash text;
+alter table public.contact_messages drop constraint if exists contact_messages_ip_hash_len;
+alter table public.contact_messages add constraint contact_messages_ip_hash_len check (char_length(ip_hash) <= 64);
+
+-- Límite de envíos. Va en la base porque la clave publicable permite insertar directo por la API,
+-- sin pasar por la app: por IP, correo y cuenta (la IP solo la pone la app, así que además hay
+-- un tope global por hora que acota cualquier abuso).
+create or replace function public.limit_contact_messages() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  since constant timestamptz := now() - interval '1 hour';
+begin
+  -- Un envío a la vez: así dos mensajes simultáneos no se saltan el conteo.
+  perform pg_advisory_xact_lock(hashtext('public.contact_messages'));
+
+  if (select count(*) from public.contact_messages where created_at > since) >= 200 then
+    raise exception 'Estamos recibiendo muchos mensajes. Intenta de nuevo en unos minutos.' using errcode = 'P0001';
+  end if;
+  if new.ip_hash is not null
+     and (select count(*) from public.contact_messages where created_at > since and ip_hash = new.ip_hash) >= 5 then
+    raise exception 'Has enviado varios mensajes seguidos. Intenta de nuevo en una hora.' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.contact_messages where created_at > since and email = new.email) >= 3 then
+    raise exception 'Ya recibimos varios mensajes de este correo. Te responderemos pronto.' using errcode = 'P0001';
+  end if;
+  if new.user_id is not null
+     and (select count(*) from public.contact_messages where created_at > since and user_id = new.user_id) >= 5 then
+    raise exception 'Has enviado varios mensajes seguidos. Intenta de nuevo en una hora.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists before_contact_message_insert on public.contact_messages;
+create trigger before_contact_message_insert
+  before insert on public.contact_messages
+  for each row execute function public.limit_contact_messages();
 create policy contact_admin_update on public.contact_messages for update
   using (app_role() = 'admin') with check (app_role() = 'admin');
+
+-- ---------- Venta de boletos al público ----------
+-- Ficha pública del evento y reglas de venta.
+alter table public.events add column if not exists description text;
+alter table public.events add column if not exists max_per_user integer not null default 4;
+alter table public.events add column if not exists user_cancellable boolean not null default true;
+alter table public.events drop constraint if exists events_description_len;
+alter table public.events add constraint events_description_len check (char_length(description) <= 4000);
+alter table public.events drop constraint if exists events_max_per_user_range;
+alter table public.events add constraint events_max_per_user_range check (max_per_user between 1 and 20);
+
+-- Pases a la venta de cada evento: si un pase no tiene fila, no se vende al público.
+-- Precio en pesos colombianos (0 = gratis). Sin pasarela de pago: se paga en taquilla.
+create table if not exists public.event_passes (
+  event_id uuid not null references public.events (id) on delete cascade,
+  pass     pass_type not null,
+  price    integer not null check (price between 0 and 100000000),
+  zone     text not null check (char_length(zone) between 1 and 80),
+  primary key (event_id, pass)
+);
+
+alter table public.event_passes enable row level security;
+drop policy if exists event_passes_select on public.event_passes;
+drop policy if exists event_passes_admin on public.event_passes;
+create policy event_passes_select on public.event_passes for select using (true);
+create policy event_passes_admin on public.event_passes for all
+  using (app_role() = 'admin') with check (app_role() = 'admin');
+
+-- Precio del pase al momento de reservar (null en los boletos emitidos por el admin).
+alter table public.tickets add column if not exists price integer;
+
+-- Cuándo se envió el correo de recordatorio del día anterior (app/api/cron/recordatorios).
+alter table public.tickets add column if not exists reminder_sent_at timestamptz;
+
+-- Aforo garantizado por la base: el evento se bloquea mientras se cuenta, así dos reservas
+-- simultáneas (del público o del admin) no pueden pasarse del aforo. Aplica al emitir un boleto
+-- y al reactivar uno cancelado.
+create or replace function public.enforce_event_capacity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_capacity integer;
+  v_reserved integer;
+begin
+  if new.status = 'Cancelado' then return new; end if;
+  if tg_op = 'UPDATE' and old.status <> 'Cancelado' then return new; end if;
+
+  select capacity into v_capacity from public.events where id = new.event_id for update;
+  select count(*) into v_reserved from public.tickets
+   where event_id = new.event_id and status <> 'Cancelado' and id <> new.id;
+  if v_reserved >= v_capacity then
+    raise exception 'El evento alcanzó su aforo máximo.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists before_ticket_capacity on public.tickets;
+create trigger before_ticket_capacity
+  before insert or update of status on public.tickets
+  for each row execute function public.enforce_event_capacity();
+
+-- Código de boleto difícil de adivinar: "TKT-" + 10 caracteres (sin 0/O/1/I), ~50 bits de azar.
+create or replace function public.new_ticket_code() returns text
+language plpgsql volatile set search_path = public, extensions as $$
+declare
+  alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_bytes bytea := gen_random_bytes(10);
+  v_code  text := 'TKT-';
+begin
+  for i in 0..9 loop
+    v_code := v_code || substr(alphabet, (get_byte(v_bytes, i) % 32) + 1, 1);
+  end loop;
+  return v_code;
+end $$;
+
+-- Reserva del público: uno o varios boletos a nombre de quien está en sesión.
+-- p_holders: [{ "name": "...", "doc": "...", "adult": true }, …]. Devuelve los códigos emitidos.
+-- Todas las reglas se comprueban aquí (no en el cliente) y en una sola transacción.
+create or replace function public.reserve_tickets(p_event_id uuid, p_pass pass_type, p_holders jsonb)
+returns text[]
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_event public.events%rowtype;
+  v_ticket_pass public.event_passes%rowtype;
+  v_qty   integer;
+  v_mine  integer;
+  v_today date := (now() at time zone 'America/Bogota')::date;
+  v_codes text[] := '{}';
+  v_code  text;
+  v_name  text;
+  v_doc   text;
+  h       jsonb;
+begin
+  if v_uid is null or app_role() is null then
+    raise exception 'Inicia sesión para reservar.' using errcode = 'P0001';
+  end if;
+
+  -- Bloquea el evento: las reservas de un mismo evento se atienden una a la vez.
+  select * into v_event from public.events where id = p_event_id for update;
+  if not found then raise exception 'El evento no existe.' using errcode = 'P0001'; end if;
+  if v_event.status not in ('selling', 'live') or v_event.ends_on < v_today then
+    raise exception 'Este evento no tiene boletos a la venta.' using errcode = 'P0001';
+  end if;
+  if v_event.validation_paused then
+    raise exception 'La venta de este evento está pausada en este momento.' using errcode = 'P0001';
+  end if;
+
+  select * into v_ticket_pass from public.event_passes where event_id = p_event_id and pass = p_pass;
+  if not found then raise exception 'Ese tipo de pase no está a la venta.' using errcode = 'P0001'; end if;
+
+  if jsonb_typeof(p_holders) <> 'array' then raise exception 'Solicitud inválida.' using errcode = 'P0001'; end if;
+  v_qty := jsonb_array_length(p_holders);
+  if v_qty < 1 then raise exception 'Elige al menos un boleto.' using errcode = 'P0001'; end if;
+
+  select count(*) into v_mine from public.tickets
+   where event_id = p_event_id and owner_id = v_uid and status <> 'Cancelado';
+  if v_mine + v_qty > v_event.max_per_user then
+    raise exception 'Puedes tener máximo % boleto(s) para este evento (ya tienes %).', v_event.max_per_user, v_mine
+      using errcode = 'P0001';
+  end if;
+
+  for h in select * from jsonb_array_elements(p_holders) loop
+    v_name := btrim(coalesce(h ->> 'name', ''));
+    v_doc  := upper(btrim(coalesce(h ->> 'doc', '')));
+    if char_length(v_name) not between 1 and 120 then
+      raise exception 'Escribe el nombre de cada titular.' using errcode = 'P0001';
+    end if;
+    if v_doc !~ '^[0-9A-Z.\-]{5,20}$' then
+      raise exception 'Documento inválido: %', v_doc using errcode = 'P0001';
+    end if;
+
+    -- El código es único: si justo se repite, se genera otro.
+    for attempt in 1..5 loop
+      v_code := public.new_ticket_code();
+      begin
+        insert into public.tickets (code, event_id, owner_id, holder_name, holder_doc, pass, zone, adult, price, qr_hash)
+        values (v_code, p_event_id, v_uid, v_name, v_doc, p_pass, v_ticket_pass.zone,
+                coalesce((h ->> 'adult')::boolean, true), v_ticket_pass.price,
+                encode(digest(v_code, 'sha256'), 'hex'));
+        exit;
+      exception when unique_violation then
+        if attempt = 5 then raise; end if;
+      end;
+    end loop;
+    v_codes := v_codes || v_code;
+  end loop;
+
+  return v_codes;
+end $$;
+
+-- Cancelación por el propio cliente: solo boletos sin usar, si el evento lo permite y antes del día del evento.
+create or replace function public.cancel_my_ticket(p_code text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_ticket public.tickets%rowtype;
+  v_event  public.events%rowtype;
+begin
+  if auth.uid() is null or app_role() is null then
+    raise exception 'Inicia sesión para cancelar.' using errcode = 'P0001';
+  end if;
+
+  select * into v_ticket from public.tickets where code = p_code and owner_id = auth.uid() for update;
+  if not found then raise exception 'No encontramos ese boleto en tu cuenta.' using errcode = 'P0001'; end if;
+  select * into v_event from public.events where id = v_ticket.event_id;
+
+  if v_ticket.status <> 'Confirmado' then
+    raise exception 'Solo se puede cancelar un boleto sin usar.' using errcode = 'P0001';
+  end if;
+  if not v_event.user_cancellable then
+    raise exception 'Este evento no admite cancelaciones.' using errcode = 'P0001';
+  end if;
+  if v_event.status in ('live', 'done') or v_event.starts_on <= (now() at time zone 'America/Bogota')::date then
+    raise exception 'Ya no se puede cancelar: el evento comienza hoy o ya empezó.' using errcode = 'P0001';
+  end if;
+
+  update public.tickets set status = 'Cancelado' where id = v_ticket.id;
+end $$;
+
+revoke execute on function public.new_ticket_code() from public, anon, authenticated;
+revoke execute on function public.reserve_tickets(uuid, pass_type, jsonb) from public, anon;
+revoke execute on function public.cancel_my_ticket(text) from public, anon;
+grant execute on function public.reserve_tickets(uuid, pass_type, jsonb) to authenticated;
+grant execute on function public.cancel_my_ticket(text) to authenticated;
 
 -- ---------- Imágenes de eventos ----------
 -- Se guardan en Cloudinary (ver lib/cloudinary.ts); aquí solo queda la URL en events.image_url.

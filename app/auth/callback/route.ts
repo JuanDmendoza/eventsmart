@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { homeFor } from "@/lib/auth";
+import { afterLogin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
 
 /**
- * Regreso desde Google (OAuth de Supabase): cambia el código por la sesión
- * y lleva al usuario a su zona según el rol.
+ * Regreso de los enlaces de Supabase: acceso con Google, confirmación de correo y
+ * recuperación de contraseña (next=/restablecer). Cambia el código por la sesión
+ * y lleva al usuario a `next` o a su zona según el rol.
  */
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
@@ -14,14 +15,18 @@ export async function GET(request: NextRequest) {
   const next = nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.startsWith("/\\") ? nextParam : null;
   const to = (path: string) => NextResponse.redirect(new URL(path, url.origin));
 
-  // Google devolvió un error (p. ej. el usuario canceló) o falta el código.
-  if (!code) return to("/login?error=google");
+  // Enlace de correo vencido o ya usado (Supabase lo informa en la URL) vs. error del acceso con Google.
+  const failed = next === "/restablecer" ? "/recuperar?error=link" : url.searchParams.has("error_code") ? "/login?error=link" : "/login?error=google";
+
+  // Google devolvió un error (p. ej. el usuario canceló), el enlace venció o falta el código.
+  if (!code) return to(failed);
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.exchangeCodeForSession(code);
   if (error || !data.user) {
-    console.error(`[google] No se pudo completar el acceso: ${error?.message ?? "sin usuario"}`);
-    return to("/login?error=google");
+    console.error(`[callback] No se pudo completar el acceso: ${error?.message ?? "sin usuario"}`);
+    // Un enlace de correo (confirmación) que falla aquí casi siempre es uno vencido o abierto en otro navegador.
+    return to(next === "/restablecer" ? failed : "/login?error=link");
   }
 
   const { data: profile } = await supabase.from("profiles").select("role, active").eq("id", data.user.id).single();
@@ -30,7 +35,6 @@ export async function GET(request: NextRequest) {
     return to(profile ? "/login?error=inactive" : "/login?error=google");
   }
 
-  const home = homeFor(profile.role as UserRole);
-  // Mismo criterio que el login con correo: `next` solo si cae dentro de la zona del rol.
-  return to(next && (next.startsWith(home) || home === "/admin") ? next : home);
+  // Mismo criterio que el login con correo (ver afterLogin en lib/auth.ts).
+  return to(afterLogin(profile.role as UserRole, next));
 }

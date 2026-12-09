@@ -3,10 +3,11 @@
 import { createHash, randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
+import { sendLater } from "@/lib/mail/send";
+import { buildCancelledMails, buildIssuedMails } from "@/lib/mail/tickets";
+import { isPassType } from "@/lib/passes";
 import { createClient } from "@/lib/supabase/server";
 import type { PassType } from "@/lib/types";
-
-const PASSES: PassType[] = ["General", "VIP Lounge", "VIP Gold", "Fast-Track / Palco"];
 
 type Field = "holder" | "doc" | "pass" | "zone" | "gateId" | "ownerEmail";
 export type ReservationState = { error?: string; fields?: Partial<Record<Field, string>>; code?: string } | undefined;
@@ -14,8 +15,12 @@ export type ReservationState = { error?: string; fields?: Partial<Record<Field, 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 const isId = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
-/** "TKT-482913". Seis dígitos: no choca con los códigos de cinco de los datos de prueba. */
-const newCode = () => `TKT-${randomInt(100_000, 1_000_000)}`;
+/**
+ * "TKT-7KQ2M9XHTA": 10 caracteres al azar (sin 0/O/1/I), igual que public.new_ticket_code().
+ * Un código corto (p. ej. 6 dígitos) se puede adivinar y el QR solo lleva el código.
+ */
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const newCode = () => `TKT-${Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
 
 /** Emite un boleto nuevo para el evento (venta en taquilla, cortesía, reposición…). */
 export async function createReservation(_prev: ReservationState, fd: FormData): Promise<ReservationState> {
@@ -34,7 +39,7 @@ export async function createReservation(_prev: ReservationState, fd: FormData): 
   const fields: NonNullable<ReservationState>["fields"] = {};
   if (!input.holder || input.holder.length > 120) fields.holder = "Escribe el nombre del titular.";
   if (!/^[0-9A-Z.\-]{5,20}$/.test(input.doc)) fields.doc = "Documento inválido (solo números, letras, puntos y guiones).";
-  if (!PASSES.includes(input.pass)) fields.pass = "Elige un tipo de pase.";
+  if (!isPassType(input.pass)) fields.pass = "Elige un tipo de pase.";
   if (!input.zone || input.zone.length > 80) fields.zone = "Indica la zona.";
   if (input.gateId && !isId(input.gateId)) fields.gateId = "Puerta inválida.";
   if (input.ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.ownerEmail)) fields.ownerEmail = "Correo inválido.";
@@ -72,9 +77,13 @@ export async function createReservation(_prev: ReservationState, fd: FormData): 
       qr_hash: createHash("sha256").update(code).digest("hex"),
     });
     if (!error) {
+      // Si el boleto quedó a nombre de una cuenta, el cliente recibe la confirmación con su QR.
+      if (ownerRes?.data) sendLater(() => buildIssuedMails(supabase, [code]));
       revalidatePath("/admin", "layout");
       return { code };
     }
+    // P0001: regla de la base (p. ej. aforo lleno por una reserva simultánea); el mensaje ya es para el usuario.
+    if (error.code === "P0001") return { error: error.message };
     if (error.code !== "23505") return { error: `No se pudo emitir el boleto: ${error.message}` };
   }
   return { error: "No se pudo generar un código único. Intenta de nuevo." };
@@ -92,8 +101,11 @@ export async function setTicketCancelled(code: string, cancelled: boolean): Prom
     .eq("code", code)
     .eq("status", cancelled ? "Confirmado" : "Cancelado")
     .select("id");
-  if (error) return { error: `No se pudo actualizar el boleto: ${error.message}` };
+  if (error) return { error: error.code === "P0001" ? error.message : `No se pudo actualizar el boleto: ${error.message}` };
   if (!data?.length) return { error: "El boleto cambió de estado mientras tanto. Recarga la página." };
+
+  // Aviso al dueño (si tiene cuenta): cancelado, o confirmación con el QR si se reactivó.
+  sendLater(() => (cancelled ? buildCancelledMails(supabase, [code]) : buildIssuedMails(supabase, [code])));
 
   revalidatePath("/admin", "layout");
   return {};

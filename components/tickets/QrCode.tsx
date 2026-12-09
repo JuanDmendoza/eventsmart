@@ -2,15 +2,15 @@ import QRCode from "qrcode";
 
 /* =========================================================
    QR real y escaneable del boleto.
-   Contenido: "EVENTSMART:<código>" → lo lee la vista /staff.
+   Contenido: "EVENTSMART:<código>.<firma>" (lib/ticketQr.ts) → lo lee la vista /staff.
    Corrección de errores H (30%) para tolerar el logo central.
    ========================================================= */
 
-export const QR_PREFIX = "EVENTSMART:";
 const MARGIN = 2; // zona de silencio (módulos)
 
-export default function QrCode({ seed, className = "" }: { seed: string; className?: string }) {
-  const { modules } = QRCode.create(`${QR_PREFIX}${seed}`, { errorCorrectionLevel: "H" });
+/** `payload`: contenido firmado del QR; `label`: código legible del boleto (para lectores de pantalla). */
+export default function QrCode({ payload, label, className = "" }: { payload: string; label: string; className?: string }) {
+  const { modules } = QRCode.create(payload, { errorCorrectionLevel: "H" });
   const n = modules.size;
   const total = n + MARGIN * 2;
 
@@ -24,7 +24,7 @@ export default function QrCode({ seed, className = "" }: { seed: string; classNa
 
   return (
     <div className={`relative ${className}`}>
-      <svg viewBox={`0 0 ${total} ${total}`} className="size-full text-ink" shapeRendering="crispEdges" role="img" aria-label={`Código QR del boleto ${seed}`}>
+      <svg viewBox={`0 0 ${total} ${total}`} className="size-full text-ink" shapeRendering="crispEdges" role="img" aria-label={`Código QR del boleto ${label}`}>
         <rect width={total} height={total} fill="white" />
         <path d={d} fill="currentColor" />
       </svg>

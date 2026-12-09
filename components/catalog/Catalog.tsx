@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
 import { useNavbarSearch } from "../preloader/PreloaderGate";
 import { categoryInfo } from "@/lib/eventCategories";
@@ -160,9 +161,11 @@ export default function Catalog({ festivals }: { festivals: Festival[] }) {
         {visible.length > 0 ? (
           <div className="columns-2 gap-2.5 md:columns-3 md:gap-4 xl:columns-4">
             {visible.map((f) => (
-              <article
+              <Link
                 key={f.id}
-                className="group relative mb-2.5 h-[calc(var(--h)*0.66)] cursor-pointer break-inside-avoid overflow-hidden rounded-xl bg-ink shadow-[0_8px_24px_-6px_rgba(15,23,42,0.18)] md:mb-4 md:h-(--h) md:rounded-2xl"
+                href={`/eventos/${f.id}`}
+                aria-label={`${f.name} · ${f.date} · ${f.city ?? f.venue}`}
+                className="group relative mb-2.5 block h-[calc(var(--h)*0.66)] cursor-pointer break-inside-avoid outline-none focus-visible:ring-3 focus-visible:ring-brand overflow-hidden rounded-xl bg-ink shadow-[0_8px_24px_-6px_rgba(15,23,42,0.18)] md:mb-4 md:h-(--h) md:rounded-2xl"
                 style={{ "--h": `${f.height}px` } as React.CSSProperties}
               >
                 <div
@@ -197,7 +200,7 @@ export default function Catalog({ festivals }: { festivals: Festival[] }) {
                     <p className="text-[10px] text-white/80 md:text-[11.5px]">📍 {f.city ?? f.venue}</p>
                   </div>
                 </div>
-              </article>
+              </Link>
             ))}
           </div>
         ) : (

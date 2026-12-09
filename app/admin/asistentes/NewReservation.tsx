@@ -1,19 +1,12 @@
 "use client";
 
 import { startTransition, useActionState, useState } from "react";
+import { DEFAULT_PASS_ZONE as PASS_ZONE } from "@/lib/passes";
 import type { PassType } from "@/lib/types";
 import { Button, FormError, FormField, Modal, inputCls } from "../_components/ui";
 import { createReservation } from "./actions";
 
 export type GateOption = { id: string; name: string; zone: string };
-
-/** Zona sugerida para cada pase (la misma convención de los datos de prueba); se puede cambiar. */
-const PASS_ZONE: Record<PassType, string> = {
-  General: "Acceso General",
-  "VIP Lounge": "VIP Lounge",
-  "VIP Gold": "Platea Alta",
-  "Fast-Track / Palco": "Palcos",
-};
 
 export default function NewReservation({ eventId, eventName, gates, disabledReason }: { eventId: string; eventName: string; gates: GateOption[]; disabledReason?: string }) {
   const [open, setOpen] = useState(false);
