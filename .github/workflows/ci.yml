@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Un push nuevo al mismo PR cancela la ejecución anterior.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, lint y tests unitarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # next typegen genera los tipos de rutas (RouteContext, PageProps) que tsc necesita.
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  db:
+    name: Tests de base (RPC y RLS en Supabase local)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      # Solo lo que usan los tests: Postgres, Auth, PostgREST y el gateway (ver supabase/config.toml).
+      - run: supabase start -x imgproxy,postgres-meta,supavisor
+      # tests/db/globalSetup.ts lee las claves con `supabase status` y aplica supabase/schema.sql.
+      - run: npm run test:db
+      - if: always()
+        run: supabase stop --no-backup

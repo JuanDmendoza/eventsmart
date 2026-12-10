@@ -2,8 +2,8 @@ import "server-only";
 
 import { requireRole } from "@/lib/auth";
 import { incidentPhotoPublicId } from "@/lib/cloudinary";
-import { Ticket as TicketModel } from "@/lib/models";
 import { formatWhen } from "@/lib/services/events";
+import { daysUntil, entryClosedReason, lookupVariants } from "@/lib/services/ticketRules";
 import { readTicketQr, ticketQrHash, ticketQrPayload } from "@/lib/ticketQr";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
@@ -30,13 +30,9 @@ import type {
 const TZ = "America/Bogota";
 
 const clockFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
 /** "19:41:50" en hora de Colombia. */
 const clockOf = (iso: string) => clockFmt.format(new Date(iso));
-
-/** Fecha de hoy "YYYY-MM-DD" en Colombia. */
-const todayLocal = () => dayFmt.format(new Date());
 
 const STATUS_RANK: Record<EventStatus, number> = { live: 0, selling: 1, upcoming: 2, done: 3 };
 
@@ -69,14 +65,9 @@ type MyTicketRow = {
   };
 };
 
-export type TicketCapacity = { live: boolean; current: number; max: number; gates: number };
+export { daysUntil, entryClosedReason };
 
-/** Días que faltan (en Colombia) para una fecha "YYYY-MM-DD"; negativo si ya pasó. */
-export function daysUntil(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const [ty, tm, td] = todayLocal().split("-").map(Number);
-  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000);
-}
+export type TicketCapacity = { live: boolean; current: number; max: number; gates: number };
 
 export async function getMyTickets() {
   const user = await requireRole("user", "staff", "admin");
@@ -304,21 +295,6 @@ const toTicket = (t: Omit<TicketRow, "id" | "status">): Ticket => ({
   adult: t.adult,
 });
 
-/** Variantes con las que puede estar guardado lo leído: "TKT-99214", "4892104K", "4892104-K", "4.892.104-K". */
-function lookupVariants(input: string) {
-  const raw = input.trim().toUpperCase();
-  const stripped = raw.startsWith(TicketModel.QR_PREFIX) ? raw.slice(TicketModel.QR_PREFIX.length) : raw;
-  const key = TicketModel.keyFromInput(input);
-  if (!key || key.length > 40) return [];
-  const out = new Set([key]);
-  if (/^[A-Z0-9.\-]{1,40}$/.test(stripped)) out.add(stripped);
-  if (key.length >= 2) {
-    out.add(`${key.slice(0, -1)}-${key.slice(-1)}`);
-    out.add(`${key.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${key.slice(-1)}`);
-  }
-  return [...out];
-}
-
 /** Boleto del evento que corresponde a un QR, un código o un documento. El código tiene prioridad. */
 async function findEventTicket(supabase: Awaited<ReturnType<typeof createClient>>, eventId: string, input: string) {
   const variants = lookupVariants(input);
@@ -355,26 +331,6 @@ async function firstUses(supabase: Awaited<ReturnType<typeof createClient>>, tic
 }
 
 type GateEvent = { validation_paused: boolean; status: EventStatus; starts_on: string; ends_on: string };
-
-const dayLabel = (iso: string) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(Date.UTC(y, m - 1, d)));
-};
-
-/**
- * Si hoy se puede dejar entrar a este evento; si no, el motivo para el staff.
- * Se admiten ingresos del primer al último día del evento (hora de Colombia), o cuando el admin
- * lo marcó "en curso". Así un boleto no se "quema" escaneándolo en la puerta de un evento futuro.
- * Mismas reglas que public.guard_staff_ticket_update (la base las vuelve a comprobar).
- */
-export function entryClosedReason(e: Pick<GateEvent, "status" | "starts_on" | "ends_on">): string | null {
-  if (e.status === "done") return "El evento ya finalizó: no se registran ingresos.";
-  if (e.status === "live") return null;
-  const today = todayLocal();
-  if (today < e.starts_on) return `El evento empieza el ${dayLabel(e.starts_on)}: los ingresos se habilitan ese día.`;
-  if (today > e.ends_on) return "El evento ya terminó: no se registran ingresos.";
-  return null;
-}
 
 async function getGate(supabase: Awaited<ReturnType<typeof createClient>>, gateId: string) {
   const { data, error } = await supabase
