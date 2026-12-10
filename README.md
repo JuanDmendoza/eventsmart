@@ -79,10 +79,30 @@ update public.profiles set role = 'admin' where email = 'tu@correo.com';
 - `lib/services/` — acceso a datos (solo servidor). Cada función vuelve a exigir el rol; RLS lo comprueba otra vez en la base.
 - `lib/auth.ts` — sesión y `requireRole`.
 - `proxy.ts` — refresca la sesión y bloquea las zonas privadas sin sesión.
-- `supabase/` — esquema, políticas RLS y datos de prueba.
+- `supabase/` — esquema, políticas RLS y datos de prueba; `config.toml` es solo para el Supabase local de los tests.
+- `tests/unit/` — tests de lógica pura; `tests/db/` — tests de las funciones y políticas RLS contra un Supabase local.
 
 ## Scripts
 
 - `npm run dev` — desarrollo
 - `npm run build` / `npm start` — producción
 - `npm run lint` — ESLint
+- `npm run typecheck` — genera los tipos de rutas de Next y corre `tsc`
+- `npm test` — tests unitarios (QR firmados, modo sin conexión del escáner, reglas de boletos)
+- `npm run test:db` — tests de la base (ver abajo)
+
+## Tests
+
+**Unitarios** (`npm test`): no necesitan nada más.
+
+**De base** (`npm run test:db`): prueban `reserve_tickets`, `cancel_my_ticket`, `transfer_my_ticket`, las políticas RLS y los triggers de `supabase/schema.sql` llamando a la API como lo haría un cliente con su sesión. Corren contra un **Supabase local** (requiere Docker):
+
+```bash
+npx supabase start     # la primera vez descarga las imágenes
+npm run test:db        # aplica supabase/schema.sql y corre los tests
+npx supabase stop
+```
+
+Las claves se leen de `supabase status`; también se pueden pasar con `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_KEY` y `SUPABASE_TEST_DB_URL`. Por seguridad se niegan a correr si la base no es local: nunca usan las claves de `.env`.
+
+**CI**: `.github/workflows/ci.yml` corre typecheck, lint y los tests unitarios, y en paralelo los tests de base, en cada pull request y en cada push a `main`.

@@ -1,0 +1,43 @@
+# Supabase LOCAL (CLI + Docker), usado por los tests de base: `npx supabase start` y `npm run test:db`.
+# No afecta al proyecto en la nube. Lo que no se indica aquí toma los valores por defecto de la CLI.
+project_id = "eventsmart"
+
+[db]
+major_version = 17
+
+# El esquema lo aplican los tests (tests/db/globalSetup.ts ejecuta supabase/schema.sql);
+# seed.sql depende de ese esquema, así que no se carga al iniciar.
+[db.seed]
+enabled = false
+
+[api]
+schemas = ["public"]
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/auth/callback"]
+
+[auth.email]
+enable_confirmations = false
+
+# Los tests crean e inician sesión con decenas de cuentas en pocos segundos.
+[auth.rate_limit]
+sign_in_sign_ups = 10000
+token_refresh = 10000
+token_verifications = 10000
+
+[analytics]
+enabled = false
+
+[studio]
+enabled = false
+
+# schema.sql borra políticas antiguas de storage.objects: la tabla tiene que existir.
+[storage]
+enabled = true
+
+[realtime]
+enabled = false
+
+[edge_runtime]
+enabled = false
