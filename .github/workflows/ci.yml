@@ -41,12 +41,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - uses: supabase/setup-cli@v1
-        with:
-          version: latest
+      # La CLI de Supabase es una devDependency (versión fija): no se consulta GitHub para descargarla.
       # Solo lo que usan los tests: Postgres, Auth, PostgREST y el gateway (ver supabase/config.toml).
-      - run: supabase start -x imgproxy,postgres-meta,supavisor
+      - run: npx --no-install supabase start -x imgproxy,postgres-meta,supavisor
       # tests/db/globalSetup.ts lee las claves con `supabase status` y aplica supabase/schema.sql.
       - run: npm run test:db
       - if: always()
-        run: supabase stop --no-backup
+        run: npx --no-install supabase stop --no-backup
