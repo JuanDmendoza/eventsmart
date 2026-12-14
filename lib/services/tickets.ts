@@ -1,7 +1,7 @@
 import "server-only";
 
 import { requireRole } from "@/lib/auth";
-import { incidentPhotoPublicId } from "@/lib/cloudinary";
+import { storedIncidentPhoto } from "@/lib/cloudinary";
 import { formatWhen } from "@/lib/services/events";
 import { daysUntil, entryClosedReason, lookupVariants } from "@/lib/services/ticketRules";
 import { readTicketQr, ticketQrHash, ticketQrPayload } from "@/lib/ticketQr";
@@ -81,7 +81,7 @@ export async function getMyTickets() {
     .eq("owner_id", user.id);
   if (error) throw new Error(`No se pudieron cargar tus boletos: ${error.message}`);
 
-  const tickets: MyTicket[] = (data as unknown as MyTicketRow[])
+  const tickets: MyTicket[] = (data satisfies MyTicketRow[])
     .filter((r) => r.event)
     .map((r) => ({
       code: r.code,
@@ -182,7 +182,7 @@ export async function getMyTicket(code: string): Promise<TicketFile | null> {
   if (error) throw new Error(`No se pudo cargar el boleto: ${error.message}`);
   if (!data) return null;
 
-  const r = data as unknown as {
+  const r = data satisfies {
     code: string;
     pass: PassType;
     zone: string;
@@ -307,11 +307,11 @@ async function findEventTicket(supabase: Awaited<ReturnType<typeof createClient>
   if (byCode.error) throw new Error(byCode.error.message);
   if (byDoc.error) throw new Error(byDoc.error.message);
 
-  const code = (byCode.data as unknown as TicketRow[])[0];
+  const code = (byCode.data satisfies TicketRow[])[0];
   if (code) return code;
   // Una persona puede tener varios boletos del mismo evento: primero uno sin usar.
   const rank: Record<AttendeeStatus, number> = { Confirmado: 0, Ingresado: 1, Cancelado: 2 };
-  return (byDoc.data as unknown as TicketRow[]).sort((a, b) => rank[a.status] - rank[b.status])[0] ?? null;
+  return (byDoc.data satisfies TicketRow[]).sort((a, b) => rank[a.status] - rank[b.status])[0] ?? null;
 }
 
 /** Primer ingreso válido de cada boleto (hora y puerta). */
@@ -324,6 +324,7 @@ async function firstUses(supabase: Awaited<ReturnType<typeof createClient>>, tic
     .in("ticket_id", ticketIds)
     .eq("result", "valid")
     .order("scanned_at", { ascending: true });
+  // Cast: ticket_id nunca es null aquí (filtro .in("ticket_id", …)), pero el tipo de la columna lo admite.
   for (const r of (data ?? []) as unknown as { ticket_id: string; scanned_at: string; gate: { name: string } | null }[]) {
     if (!out.has(r.ticket_id)) out.set(r.ticket_id, { time: clockOf(r.scanned_at).slice(0, 5), gate: r.gate?.name ?? "otra puerta" });
   }
@@ -340,7 +341,7 @@ async function getGate(supabase: Awaited<ReturnType<typeof createClient>>, gateI
     .maybeSingle();
   if (error) throw new Error(`No se pudo cargar la puerta: ${error.message}`);
   if (!data) throw new Error("La puerta seleccionada ya no existe.");
-  const row = data as unknown as { id: string; event_id: string; event: GateEvent | null };
+  const row = data satisfies { id: string; event_id: string; event: GateEvent | null };
   return {
     id: row.id,
     event_id: row.event_id,
@@ -411,6 +412,7 @@ export async function getStationData(gateId: string) {
   ]);
   if (logs.error) throw new Error(`No se pudo cargar el historial: ${logs.error.message}`);
 
+  // Cast: access_logs.method es text con check en la base; aquí es la unión "qr" | "manual".
   const rows = logs.data as unknown as LogRow[];
   const used = await firstUses(supabase, [...new Set(rows.filter((r) => r.result === "used" && r.ticket_id).map((r) => r.ticket_id!))]);
 
@@ -577,7 +579,7 @@ export async function getOfflineManifest(gateId: string): Promise<OfflineManifes
     paused: gate.paused,
     closed: gate.closed,
     generatedAt: Date.now(),
-    tickets: (rows as unknown as Omit<TicketRow, "id">[]).map((t) => ({ ...toTicket(t), status: t.status, qrHash: ticketQrHash(t.code) })),
+    tickets: (rows satisfies Omit<TicketRow, "id">[]).map((t) => ({ ...toTicket(t), status: t.status, qrHash: ticketQrHash(t.code) })),
   };
 }
 
@@ -593,11 +595,12 @@ export async function reportIncident(gateId: string, input: IncidentInput): Prom
   const user = await requireRole("staff", "admin");
   const type = String(input?.type ?? "").trim().slice(0, 80);
   const notes = String(input?.notes ?? "").trim().slice(0, 1000);
-  const photos = Array.isArray(input?.photos) ? input.photos : [];
+  const uploaded = Array.isArray(input?.photos) ? input.photos : [];
+  // Solo fotos subidas a nuestra carpeta de Cloudinary; se guardan sin la firma de entrega (ver storedIncidentPhoto).
+  const photos = uploaded.map((p) => (typeof p === "string" ? storedIncidentPhoto(p) : null));
   if (!type) throw new Error("Elige el tipo de incidencia.");
   if (!URGENCIES.includes(input?.urgency)) throw new Error("Urgencia inválida.");
-  // Solo fotos subidas a nuestra carpeta de Cloudinary.
-  if (photos.length > MAX_PHOTOS || photos.some((p) => !incidentPhotoPublicId(p))) throw new Error("Las fotos adjuntas no son válidas.");
+  if (photos.length > MAX_PHOTOS || !photos.every((p): p is string => p !== null)) throw new Error("Las fotos adjuntas no son válidas.");
 
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);

@@ -46,7 +46,7 @@ Sin las claves no se muestra el captcha y todo funciona igual. **Ojo:** si activ
 ## Funcionalidades
 
 - **Catálogo público** con filtros, y formulario de **contacto** que llega a Admin → Mensajes.
-- **Ficha del evento** (`/eventos/[slug]`) con descripción, fecha y hora, precios por pase y lugares libres. El cliente con sesión **reserva** uno o varios boletos (un titular por boleto). No hay pasarela de pago: el precio es informativo y se paga en taquilla. El aforo (del evento y de cada pase), el máximo por cuenta y **un boleto por documento** los garantiza la base (`public.reserve_tickets`).
+- **Ficha del evento** (`/eventos/[slug]`) con descripción, fecha y hora, precios por pase y lugares libres. El cliente con sesión **reserva** uno o varios boletos (un titular por boleto). No hay pasarela de pago: el precio es informativo y se paga en taquilla. El aforo (del evento y de cada pase), el máximo por cuenta y **un boleto por documento** los garantiza la base (`public.reserve_tickets`). Para que nadie use la reserva o la transferencia para averiguar qué documentos tienen boleto o qué correos tienen cuenta, cada respuesta así cuenta como intento: con 5 en una hora la cuenta queda frenada (`abuse_strikes`).
 - **Pases por evento**: cada evento define los suyos (nombre libre, precio, zona y aforo propio opcional) desde el formulario del evento.
 - **Lista de espera**: en un evento agotado el cliente se anota; si alguien cancela, se avisa por correo a los siguientes (el lugar es de quien reserve primero).
 - **Transferencia**: el cliente pasa un boleto sin usar a otra cuenta (antes del día del evento). El boleto cambia de código, así que el QR anterior deja de valer.
@@ -55,7 +55,7 @@ Sin las claves no se muestra el captcha y todo funciona igual. **Ojo:** si activ
 - **Cuenta**: recuperar contraseña (`/recuperar`), reenviar el correo de confirmación desde el login, y **Mi perfil** (`/perfil`) para editar nombre, documento y contraseña.
 - **Correos**: confirmación de boletos con su QR, aviso de cancelación y recordatorio el día antes del evento.
 - **QR firmados**: el QR lleva `EVENTSMART:<código>.<firma HMAC>`. En puerta, un QR sin firma válida se rechaza como "QR no auténtico"; el ingreso manual por código o documento sigue disponible.
-- **Staff**: validación por QR (cámara o lector USB) o documento, historial de la puerta, e incidencias con fotos de evidencia. Solo admite ingresos el día del evento (o si el admin lo marca "En curso").
+- **Staff**: validación por QR (cámara o lector USB) o documento, historial de la puerta, e incidencias con fotos de evidencia (privadas en Cloudinary: el panel las muestra con enlaces firmados que caducan). Solo admite ingresos el día del evento (o si el admin lo marca "En curso").
 - **Modo sin conexión del escáner**: el dispositivo guarda los boletos del evento de su puerta (con el hash de cada QR, nunca el QR) y, si se cae la señal, valida con esa copia; las lecturas se envían solas al volver la conexión y los conflictos (un boleto que entró por dos puertas sin señal) se avisan en pantalla.
 - **Admin**: dashboard, eventos, asistentes (reservas, cancelación, exportación CSV/Excel), accesos en vivo (puertas, pausa global de validación, incidencias), usuarios, mensajes y reportes (padrón en Excel, informe en PDF).
 
@@ -78,6 +78,7 @@ update public.profiles set role = 'admin' where email = 'tu@correo.com';
 - `app/` — rutas: `(public)` catálogo y páginas informativas, `(auth)` login y registro, `admin`, `staff`, `mis-boletos`.
 - `lib/services/` — acceso a datos (solo servidor). Cada función vuelve a exigir el rol; RLS lo comprueba otra vez en la base.
 - `lib/auth.ts` — sesión y `requireRole`.
+- `lib/types/supabase.ts` — tipos de la base **generados** desde `supabase/schema.sql` (no se edita a mano; ver `npm run db:types`).
 - `proxy.ts` — refresca la sesión y bloquea las zonas privadas sin sesión.
 - `supabase/` — esquema, políticas RLS y datos de prueba; `config.toml` es solo para el Supabase local de los tests.
 - `tests/unit/` — tests de lógica pura; `tests/db/` — tests de las funciones y políticas RLS contra un Supabase local.
@@ -90,6 +91,7 @@ update public.profiles set role = 'admin' where email = 'tu@correo.com';
 - `npm run typecheck` — genera los tipos de rutas de Next y corre `tsc`
 - `npm test` — tests unitarios (QR firmados, modo sin conexión del escáner, reglas de boletos)
 - `npm run test:db` — tests de la base (ver abajo)
+- `npm run db:types` — regenera `lib/types/supabase.ts` desde el Supabase local. Córrelo después de cambiar `supabase/schema.sql` (y de aplicarlo, p. ej. con `npm run test:db`): la CI falla si los tipos quedan desactualizados.
 
 ## Tests
 
@@ -105,4 +107,4 @@ npx supabase stop
 
 Las claves se leen de `supabase status`; también se pueden pasar con `SUPABASE_TEST_URL`, `SUPABASE_TEST_ANON_KEY`, `SUPABASE_TEST_SERVICE_KEY` y `SUPABASE_TEST_DB_URL`. Por seguridad se niegan a correr si la base no es local: nunca usan las claves de `.env`.
 
-**CI**: `.github/workflows/ci.yml` corre typecheck, lint y los tests unitarios, y en paralelo los tests de base, en cada pull request y en cada push a `main`.
+**CI**: `.github/workflows/ci.yml` corre typecheck, lint y los tests unitarios, y en paralelo los tests de base y la comprobación de que los tipos generados están al día, en cada pull request y en cada push a `main`.

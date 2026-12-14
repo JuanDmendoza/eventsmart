@@ -390,6 +390,25 @@ describe("lista de espera", () => {
   });
 });
 
+describe("límite de intentos (abuse_strikes)", () => {
+  it("nadie la lee ni la escribe por la API, ni siquiera el admin", async () => {
+    const [user, admin] = await Promise.all([createUser(), createUser("admin")]);
+    for (const c of [user.client, admin.client]) {
+      const read = await c.from("abuse_strikes").select("id");
+      expect(read.error !== null || read.data!.length === 0).toBe(true);
+      expectDenied(await c.from("abuse_strikes").insert({ user_id: user.id, kind: "doc_taken" }));
+    }
+  });
+
+  it.each([
+    ["strikes_exhausted", { p_kinds: ["doc_taken"] }],
+    ["add_strike", { p_kind: "doc_taken" }],
+  ])("%s no se puede llamar desde la API", async (fn, args) => {
+    const user = await createUser();
+    expectDenied(await user.client.rpc(fn, args));
+  });
+});
+
 describe("admin", () => {
   it("ve todos los boletos del evento y puede corregirlos", async () => {
     const [admin, user] = await Promise.all([createUser("admin"), createUser()]);

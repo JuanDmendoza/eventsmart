@@ -54,7 +54,7 @@ async function notifyWaitlist(eventId: string, freed: number) {
   const place = event.city ? `${event.venue}, ${event.city}` : event.venue;
   const url = appUrl(`/eventos/${event.slug}`);
 
-  for (const row of (data ?? []) as unknown as Row[]) {
+  for (const row of (data ?? []) satisfies Row[]) {
     const p = row.profile;
     if (!p?.email || !p.active) continue;
     const subject = `Se liberó un lugar para ${event.name}`;

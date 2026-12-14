@@ -1,12 +1,16 @@
 import "server-only";
 
 import QRCode from "qrcode";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient as BaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/types/supabase";
 import { formatPrice } from "@/lib/passes";
 import { formatWhen } from "@/lib/services/events";
 import { ticketQrPayload } from "@/lib/ticketQr";
 import { appUrl, type OutgoingMail } from "./send";
 import { button, esc, heading, layout, paragraph, ticketBlock } from "./templates";
+
+/** Cliente con los tipos del esquema: sirve el de la sesión del usuario o el de la clave secreta. */
+type SupabaseClient = BaseClient<Database>;
 
 /* =========================================================
    Correos de boletos: confirmación, cancelación y recordatorio.
@@ -49,7 +53,7 @@ async function loadTickets(supabase: SupabaseClient, codes: string[]) {
     console.error(`[correo] No se pudieron leer los boletos: ${error.message}`);
     return [];
   }
-  return (data as unknown as MailTicketRow[]).filter((t) => t.owner?.email && t.event);
+  return (data satisfies MailTicketRow[]).filter((t) => t.owner?.email && t.event);
 }
 
 /** Agrupa por dueño y evento: un correo por persona y evento. */

@@ -11,6 +11,7 @@
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:db": "vitest run --project db",
+    "db:types": "supabase gen types typescript --schema public > lib/types/supabase.ts",
     "dev:https": "next dev --experimental-https -H 0.0.0.0"
   },
   "dependencies": {

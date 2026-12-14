@@ -51,6 +51,9 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
   }
 
   const codes = data as string[];
+  // Arreglo vacío: algún documento ya tiene un boleto vigente para el evento. La base no lo informa como
+  // error para poder contar el intento (ver abuse_strikes en supabase/schema.sql).
+  if (codes.length === 0) return { error: "Alguno de los documentos ya tiene un boleto para este evento (uno por persona)." };
   // Confirmación con los QR, después de responder (un fallo del correo no afecta la reserva).
   sendLater(() => buildIssuedMails(supabase, codes));
 

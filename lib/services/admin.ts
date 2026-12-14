@@ -3,6 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { requireRole } from "@/lib/auth";
+import { incidentPhotoViewUrl } from "@/lib/cloudinary";
 import { SELECTED_EVENT_COOKIE } from "@/lib/services/admin-constants";
 import { passTier } from "@/lib/passes";
 import { fetchAll } from "@/lib/supabase/fetchAll";
@@ -150,6 +151,7 @@ const getAccessLogs = cache(async (eventId: string): Promise<AccessLog[]> => {
     throw new Error(`No se pudo cargar el registro de accesos: ${err.message}`);
   });
 
+  // Cast: access_logs.method es text con check en la base; aquí es la unión "qr" | "manual".
   return (data as unknown as LogRow[]).map((r) => {
     const local = localParts(r.scanned_at);
     return {
@@ -261,7 +263,7 @@ export async function getAttendees(event: AdminEvent) {
     getEventCapacity(event),
   ]);
 
-  const rows = tickets as unknown as TicketRow[];
+  const rows = tickets satisfies TicketRow[];
   const attendees: Attendee[] = rows.map((t) => ({
     code: t.code,
     hash: `SHA-256 #${t.qr_hash.slice(0, 4).toUpperCase()}`,
@@ -357,12 +359,14 @@ export async function getLiveAccess(event: AdminEvent) {
   if (gatesRes.error) throw new Error(`No se pudieron cargar las puertas: ${gatesRes.error.message}`);
   // Sin la tabla incidents (schema.sql sin aplicar) el monitoreo sigue funcionando; solo falta esa sección.
   if (incidentsRes.error) console.error(`[admin] No se pudieron cargar las incidencias: ${incidentsRes.error.message}`);
+  // Cast: incidents.urgency es text con check en la base; aquí es la unión IncidentUrgency.
   const incidents: AdminIncident[] = ((incidentsRes.data ?? []) as unknown as IncidentRow[]).map((r) => ({
     id: r.id,
     type: r.type,
     urgency: r.urgency,
     notes: r.notes,
-    photos: r.photos ?? [],
+    // Enlaces firmados que caducan: las fotos de evidencia no son públicas (ver incidentPhotoViewUrl).
+    photos: (r.photos ?? []).map(incidentPhotoViewUrl).filter((u): u is string => u !== null),
     gate: r.gate?.name ?? "Puerta eliminada",
     staff: r.staff?.full_name ?? "Operador desconocido",
     at: formatIssued(r.created_at),
@@ -545,7 +549,7 @@ export async function getRoster(event: AdminEvent): Promise<RosterRow[]> {
   for (const l of logs) if (l.result === "valid" && l.ticketCode) firstEntry.set(l.ticketCode, l);
 
   type Row = Omit<TicketRow, "qr_hash" | "gate"> & { gate: { name: string } | null };
-  return (tickets as unknown as Row[]).map((t) => {
+  return (tickets satisfies Row[]).map((t) => {
     const e = firstEntry.get(t.code);
     return {
       code: t.code,

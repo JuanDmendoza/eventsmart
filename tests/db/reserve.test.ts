@@ -116,15 +116,39 @@ describe("reserve_tickets", () => {
       const [a, b] = await Promise.all([createUser(), createUser()]);
       const event = await createEvent();
       expect((await reserve(a, event.id, [holder("1020304050")])).error).toBeNull();
-      expectRule(await reserve(b, event.id, [holder("1.020.304.050")]), /ya tiene un boleto/);
-      expectRule(await reserve(b, event.id, [holder("1020304-050")]), /ya tiene un boleto/);
+      // Arreglo vacío y sin error (ver abuse_strikes): el intento queda contado.
+      expect(await reserve(b, event.id, [holder("1.020.304.050")])).toMatchObject({ data: [], error: null });
+      expect(await reserve(b, event.id, [holder("1020304-050")])).toMatchObject({ data: [], error: null });
+    });
+
+    it("si un documento ya tiene boleto no se emite ninguno de la reserva (todo o nada)", async () => {
+      const [a, b] = await Promise.all([createUser(), createUser()]);
+      const event = await createEvent();
+      const taken = newDoc();
+      expect((await reserve(a, event.id, [holder(taken)])).error).toBeNull();
+      expect((await reserve(b, event.id, [holder(), holder(taken)])).data).toEqual([]);
+      const { count } = await service.from("tickets").select("id", { count: "exact", head: true }).eq("event_id", event.id);
+      expect(count).toBe(1);
+    });
+
+    it("tras 5 documentos con boleto en una hora, rechaza las reservas de esa cuenta", async () => {
+      const [a, b] = await Promise.all([createUser(), createUser()]);
+      const event = await createEvent({ max_per_user: 10 });
+      const docs = Array.from({ length: 5 }, () => newDoc());
+      expect((await reserve(a, event.id, docs.map((d) => holder(d)))).error).toBeNull();
+
+      for (const doc of docs) expect((await reserve(b, event.id, [holder(doc)])).data).toEqual([]);
+      expectRule(await reserve(b, event.id, [holder()]), /varios intentos/);
+      // Otra cuenta no se ve afectada.
+      const c = await createUser();
+      expect((await reserve(c, event.id, [holder()])).error).toBeNull();
     });
 
     it("tampoco se repite el documento dentro de la misma reserva", async () => {
       const user = await createUser();
       const event = await createEvent();
       const doc = newDoc();
-      expectRule(await reserve(user, event.id, [holder(doc), holder(doc)]), /ya tiene un boleto/);
+      expectRule(await reserve(user, event.id, [holder(doc), holder(doc)]), /repetido en esta reserva/);
     });
 
     it("el documento de un boleto cancelado se puede volver a usar", async () => {
