@@ -41,49 +41,108 @@ export type SignedUpload = {
 /**
  * Parámetros para que el navegador suba UNA imagen directo a Cloudinary.
  * El public_id lo decide el servidor y va firmado: el cliente no puede elegir nombre ni carpeta.
+ * `authenticated`: la imagen no se puede ver con su URL normal, solo con una firmada (ver incidentPhotoViewUrl).
  */
-function signImageUpload(folder: string): SignedUpload {
+function signImageUpload(folder: string, authenticated = false): SignedUpload {
   const { cloudName, apiKey, apiSecret } = config();
-  const params = {
+  const params: Record<string, string | number> = {
     allowed_formats: ALLOWED_FORMATS,
     public_id: `${folder}/${randomUUID()}`,
     timestamp: Math.floor(Date.now() / 1000),
+    ...(authenticated ? { type: "authenticated" } : {}),
   };
+  const fields = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)]));
   return {
     uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-    fields: { ...params, timestamp: String(params.timestamp), api_key: apiKey, signature: sign(params, apiSecret) },
+    fields: { ...fields, api_key: apiKey, signature: sign(params, apiSecret) },
   };
 }
 
 export const signEventImageUpload = () => signImageUpload(EVENT_IMAGES_FOLDER);
-export const signIncidentPhotoUpload = () => signImageUpload(INCIDENT_PHOTOS_FOLDER);
+/** Las fotos de evidencia pueden mostrar caras o documentos: se suben como "authenticated", no públicas. */
+export const signIncidentPhotoUpload = () => signImageUpload(INCIDENT_PHOTOS_FOLDER, true);
+
+type DeliveryType = "upload" | "authenticated";
+type ParsedImage = { type: DeliveryType; publicId: string; format: string; version: string | null };
 
 /**
- * public_id de una imagen a partir de su URL de entrega,
- * o null si la URL no es de nuestra cuenta y de esa carpeta.
- * Ej.: https://res.cloudinary.com/<cloud>/image/upload/v1712345678/eventsmart/events/<uuid>.jpg
+ * Partes de una URL de entrega de nuestra cuenta, o null si es de otra cuenta, otro tipo o tiene
+ * transformaciones. Acepta la firma de entrega ("s--XXXXXXXX--") que Cloudinary agrega a las URLs
+ * de imágenes "authenticated". Ej.:
+ *   https://res.cloudinary.com/<cloud>/image/upload/v1712345678/eventsmart/events/<uuid>.jpg
+ *   https://res.cloudinary.com/<cloud>/image/authenticated/s--Ab12_-Cd--/v1712345678/eventsmart/incidents/<uuid>.jpg
  */
-function publicIdIn(folder: string, url: string | null | undefined): string | null {
+function parseDeliveryUrl(url: string | null | undefined): ParsedImage | null {
   if (typeof url !== "string" || !url) return null;
-  const prefix = `https://res.cloudinary.com/${config().cloudName}/image/upload/`;
+  const prefix = `https://res.cloudinary.com/${config().cloudName}/image/`;
   if (!url.startsWith(prefix)) return null;
-  const publicId = url
-    .slice(prefix.length)
-    .replace(/^v\d+\//, "")
-    .replace(/\.[a-z0-9]+$/i, "");
-  return publicId.startsWith(`${folder}/`) && !publicId.includes("..") ? publicId : null;
+  const m = url.slice(prefix.length).match(/^(upload|authenticated)\/(?:s--[A-Za-z0-9_-]{8}--\/)?(?:v(\d+)\/)?([A-Za-z0-9_/-]+)\.([a-z0-9]+)$/i);
+  if (!m || m[3].includes("..")) return null;
+  return { type: m[1] as DeliveryType, version: m[2] ?? null, publicId: m[3], format: m[4].toLowerCase() };
+}
+
+/** public_id de una imagen pública de esa carpeta, o null si la URL no es de nuestra cuenta y de esa carpeta. */
+function publicIdIn(folder: string, url: string | null | undefined, types: DeliveryType[] = ["upload"]): string | null {
+  const img = parseDeliveryUrl(url);
+  return img && types.includes(img.type) && img.publicId.startsWith(`${folder}/`) ? img.publicId : null;
 }
 
 export const eventImagePublicId = (url: string | null | undefined) => publicIdIn(EVENT_IMAGES_FOLDER, url);
-export const incidentPhotoPublicId = (url: string | null | undefined) => publicIdIn(INCIDENT_PHOTOS_FOLDER, url);
+/** Fotos de incidencias: las nuevas son "authenticated"; las anteriores a ese cambio, públicas. */
+export const incidentPhotoPublicId = (url: string | null | undefined) =>
+  publicIdIn(INCIDENT_PHOTOS_FOLDER, url, ["upload", "authenticated"]);
+
+/**
+ * Forma en que se guarda una foto de incidencia: la URL sin la firma de entrega. Así lo que queda en la
+ * base no sirve para ver la foto (una URL "authenticated" sin firma responde 401), solo para firmarla.
+ * null si la URL no es una foto de incidencia de nuestra cuenta.
+ */
+export function storedIncidentPhoto(url: string): string | null {
+  const img = parseDeliveryUrl(url);
+  if (!img || !img.publicId.startsWith(`${INCIDENT_PHOTOS_FOLDER}/`)) return null;
+  const version = img.version ? `v${img.version}/` : "";
+  return `https://res.cloudinary.com/${config().cloudName}/image/${img.type}/${version}${img.publicId}.${img.format}`;
+}
+
+/** Cuánto dura, como mínimo, un enlace para ver una foto de incidencia. */
+const PHOTO_LINK_SECONDS = 60 * 60;
+
+/**
+ * URL para ver una foto de incidencia guardada. Las públicas (anteriores al cambio) se devuelven igual.
+ * Las "authenticated" se entregan con un enlace de descarga firmado que caduca: quien no tiene acceso al
+ * panel no puede verlas, aunque consiga el enlace más tarde. El enlace se fija por franjas de una hora
+ * (vale entre 1 y 2 horas) para que cada recarga del panel no cambie la URL y vuelva a bajar la imagen.
+ * Usa el endpoint "download" de Cloudinary, que no tiene CDN: está pensado para pocas fotos por incidencia.
+ */
+export function incidentPhotoViewUrl(stored: string): string | null {
+  const img = parseDeliveryUrl(stored);
+  if (!img || !img.publicId.startsWith(`${INCIDENT_PHOTOS_FOLDER}/`)) return null;
+  if (img.type === "upload") return stored;
+
+  const { cloudName, apiKey, apiSecret } = config();
+  const bucket = Math.floor(Date.now() / 1000 / PHOTO_LINK_SECONDS) * PHOTO_LINK_SECONDS;
+  const params = {
+    expires_at: bucket + 2 * PHOTO_LINK_SECONDS,
+    format: img.format,
+    public_id: img.publicId,
+    timestamp: bucket,
+    type: "authenticated",
+  };
+  const query = new URLSearchParams({
+    ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])),
+    api_key: apiKey,
+    signature: sign(params, apiSecret),
+  });
+  return `https://api.cloudinary.com/v1_1/${cloudName}/image/download?${query}`;
+}
 
 /** Borra una imagen de Cloudinary. No lanza: un archivo huérfano no debe romper el guardado. */
-export async function destroyImage(publicId: string) {
+export async function destroyImage(publicId: string, type: DeliveryType = "upload") {
   const { cloudName, apiKey, apiSecret } = config();
-  const params = { public_id: publicId, timestamp: Math.floor(Date.now() / 1000) };
+  const params: Record<string, string | number> = { public_id: publicId, timestamp: Math.floor(Date.now() / 1000) };
+  if (type !== "upload") params.type = type;
   const body = new URLSearchParams({
-    public_id: publicId,
-    timestamp: String(params.timestamp),
+    ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])),
     api_key: apiKey,
     signature: sign(params, apiSecret),
   });

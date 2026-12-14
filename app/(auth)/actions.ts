@@ -11,8 +11,17 @@ import type { UserRole } from "@/lib/types";
 
 export type AuthState = { error?: string; info?: string; unconfirmedEmail?: string } | undefined;
 
-/** Origen público de la petición ("https://eventsmart.co"), para los enlaces que Supabase envía por correo. */
+/**
+ * Origen público de la app ("https://eventsmart.co"), para los enlaces que Supabase envía por correo.
+ * Sale de APP_URL: las cabeceras Origin y Host las controla quien hace la petición, y con ellas se
+ * podría pedir un enlace de recuperación que apunte a otro dominio (hoy lo frenaría la lista de
+ * Redirect URLs de Supabase; así no depende de ella). Sin APP_URL se usa el origen de la petición.
+ */
 async function requestOrigin() {
+  if (process.env.APP_URL) return new URL(process.env.APP_URL).origin;
+  if (process.env.NODE_ENV === "production") {
+    console.warn("[auth] Falta APP_URL: los enlaces de los correos de la cuenta usan el origen de la petición.");
+  }
   const h = await headers();
   return h.get("origin") ?? `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
 }

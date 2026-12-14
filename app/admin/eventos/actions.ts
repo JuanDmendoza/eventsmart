@@ -136,6 +136,12 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
     const { data } = await supabase.from("events").select("image_url").eq("id", id).maybeSingle();
     if (!data) return { error: "El evento ya no existe." };
     previousImage = data.image_url;
+
+    // El aforo (del evento y de cada pase) no puede quedar por debajo de los boletos ya emitidos. La base
+    // lo garantiza (guard_event_capacity / guard_pass_capacity); comprobarlo antes da el aviso en el campo
+    // y evita guardar el evento y que luego fallen sus pases.
+    const capacityError = await checkCapacities(supabase, id, input.capacity, passes);
+    if (capacityError) return capacityError;
   }
 
   const { data: saved, error } = id
@@ -145,6 +151,8 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
   if (error) {
     if (error.code === "23505") return { error: "Ya existe un evento con ese identificador.", fields: { slug: "Elige otro identificador." } };
     if (error.code === "23514") return { error: "Revisa las fechas y el aforo." };
+    // P0001: aforo menor que los boletos emitidos (una reserva entró justo después de la comprobación).
+    if (error.code === "P0001") return { error: "Revisa los campos marcados.", fields: { capacity: error.message } };
     return { error: `No se pudo guardar el evento: ${error.message}` };
   }
 
@@ -162,7 +170,9 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
   const passSaveError = readError ?? del.error ?? up.error;
   if (passSaveError) {
     revalidatePath("/admin/eventos", "layout");
-    return { error: `El evento se guardó, pero no los pases: ${passSaveError.message}. Revisa y guarda de nuevo.`, savedId: saved.id };
+    // P0001: aforo de un pase menor que sus boletos emitidos (guard_pass_capacity).
+    const fields = passSaveError.code === "P0001" ? { passes: passSaveError.message } : undefined;
+    return { error: `El evento se guardó, pero no los pases: ${passSaveError.message}. Revisa y guarda de nuevo.`, fields, savedId: saved.id };
   }
 
   // Si se reemplazó o quitó la imagen, se borra la anterior para no dejar archivos huérfanos.
@@ -173,6 +183,42 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
   revalidatePath("/admin/eventos", "layout");
   revalidatePath(`/eventos/${input.slug}`);
   redirect("/admin/eventos");
+}
+
+/** Error del formulario si el aforo del evento o de algún pase queda por debajo de sus boletos vigentes. */
+async function checkCapacities(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  eventId: string,
+  capacity: number,
+  passes: { pass: string; capacity: number | null }[],
+): Promise<EventFormState> {
+  const [eventStats, passStats] = await Promise.all([
+    supabase.from("event_stats").select("reserved").eq("event_id", eventId).maybeSingle(),
+    supabase.from("event_pass_stats").select("pass, reserved").eq("event_id", eventId),
+  ]);
+  if (eventStats.error || passStats.error) {
+    return { error: `No se pudo comprobar el aforo: ${(eventStats.error ?? passStats.error)!.message}` };
+  }
+
+  const reserved = Number(eventStats.data?.reserved ?? 0);
+  if (capacity < reserved) {
+    return {
+      error: "Revisa los campos marcados.",
+      fields: { capacity: `Ya hay ${reserved} boleto(s) emitidos: el aforo no puede ser menor.` },
+    };
+  }
+
+  const byPass = new Map((passStats.data ?? []).map((r) => [r.pass, Number(r.reserved ?? 0)]));
+  for (const p of passes) {
+    const passReserved = byPass.get(p.pass) ?? 0;
+    if (p.capacity !== null && p.capacity < passReserved) {
+      return {
+        error: "Revisa los campos marcados.",
+        fields: { passes: `${p.pass} ya tiene ${passReserved} boleto(s) emitidos: su aforo no puede ser menor.` },
+      };
+    }
+  }
+  return undefined;
 }
 
 /** Firma una subida directa a Cloudinary (una imagen, nombre decidido por el servidor). */

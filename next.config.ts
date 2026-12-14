@@ -13,7 +13,8 @@ const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.en
  * así que los scripts en línea de Next quedan permitidos. Lo que sí se cierra: de dónde se cargan
  * recursos, a dónde puede conectarse el navegador, a dónde se envían formularios y quién puede
  * meter la app en un iframe.
- * - img: Cloudinary (eventos e incidencias) y blob:/data: (vista previa de fotos y QR).
+ * - img: Cloudinary (eventos; incidencias, que llegan por enlaces de descarga firmados de api.cloudinary.com)
+ *   y blob:/data: (vista previa de fotos y QR).
  * - connect: subida firmada de fotos a api.cloudinary.com.
  * - form-action: el acceso con Google es una server action que redirige a Supabase y de ahí a Google.
  * - challenges.cloudflare.com: captcha anti-bots (Turnstile), con su script y su iframe.
@@ -23,7 +24,7 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' ${TURNSTILE}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data: https://res.cloudinary.com",
+  "img-src 'self' blob: data: https://res.cloudinary.com https://api.cloudinary.com",
   "font-src 'self'",
   `connect-src 'self' https://api.cloudinary.com ${TURNSTILE}`,
   `frame-src ${TURNSTILE}`,

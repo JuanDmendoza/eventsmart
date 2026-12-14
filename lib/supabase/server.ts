@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import type { Database } from "@/lib/types/supabase";
 import { SESSION_ONLY_COOKIE, authCookieOptions } from "./cookies";
 
 /**
@@ -17,7 +18,7 @@ export async function createClient(opts?: { sessionOnly?: boolean }) {
   const cookieStore = await cookies();
   const sessionOnly = opts?.sessionOnly ?? cookieStore.has(SESSION_ONLY_COOKIE);
 
-  return createServerClient(url, key, {
+  return createServerClient<Database>(url, key, {
     cookies: {
       getAll() {
         return cookieStore.getAll();

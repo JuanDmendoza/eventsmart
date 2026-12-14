@@ -66,7 +66,15 @@ export async function transferMyTicket(_prev: TransferState, fd: FormData): Prom
     console.error(`[transferir boleto] ${error.code}: ${error.message}`);
     return { error: "No se pudo transferir el boleto. Intenta de nuevo." };
   }
-  const newCode = data as string;
+  // null: no hay cuenta activa con ese correo o el documento ya tiene boleto para el evento. La base no
+  // dice cuál (ni lo informa como error) para no revelar datos de terceros; ver abuse_strikes en supabase/schema.sql.
+  if (!data) {
+    return {
+      error:
+        "No se pudo transferir. Revisa que el correo sea de una cuenta activa (si no tiene, pídele que se registre) y que ese documento no tenga ya un boleto para este evento.",
+    };
+  }
+  const newCode = data;
 
   sendLater(async () => {
     const mails = sentMail ? [sentMail] : [];

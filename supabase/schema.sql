@@ -545,6 +545,49 @@ create trigger before_ticket_capacity
   before insert or update of status on public.tickets
   for each row execute function public.enforce_event_capacity();
 
+-- El aforo del evento no puede quedar por debajo de los boletos vigentes: si ya hay 500 emitidos,
+-- bajarlo a 300 dejaría el evento "sobrevendido". La fila del evento ya está bloqueada por el propio
+-- UPDATE, así que una reserva simultánea espera a que termine y cuenta con el aforo nuevo.
+create or replace function public.guard_event_capacity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_reserved integer;
+begin
+  select count(*) into v_reserved from public.tickets where event_id = new.id and status <> 'Cancelado';
+  if new.capacity < v_reserved then
+    raise exception 'El aforo no puede ser menor que los boletos ya emitidos (%).', v_reserved using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists before_event_capacity on public.events;
+create trigger before_event_capacity
+  before update of capacity on public.events
+  for each row when (new.capacity < old.capacity)
+  execute function public.guard_event_capacity();
+
+-- Lo mismo para el aforo propio de un pase (al crearlo o al cambiarlo). Bloquea el evento, como
+-- enforce_event_capacity, para que el conteo no se cruce con una reserva de ese pase.
+create or replace function public.guard_pass_capacity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_reserved integer;
+begin
+  perform 1 from public.events where id = new.event_id for update;
+  select count(*) into v_reserved from public.tickets
+   where event_id = new.event_id and pass = new.pass and status <> 'Cancelado';
+  if new.capacity < v_reserved then
+    raise exception 'El aforo de % no puede ser menor que sus boletos ya emitidos (%).', new.pass, v_reserved using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists before_pass_capacity on public.event_passes;
+create trigger before_pass_capacity
+  before insert or update of capacity, pass on public.event_passes
+  for each row when (new.capacity is not null)
+  execute function public.guard_pass_capacity();
+
 -- Código de boleto difícil de adivinar: "TKT-" + 10 caracteres (sin 0/O/1/I), ~50 bits de azar.
 create or replace function public.new_ticket_code() returns text
 language plpgsql volatile set search_path = public, extensions as $$
@@ -559,9 +602,46 @@ begin
   return v_code;
 end $$;
 
+-- ---------- Límite de intentos que revelan datos de otras personas ----------
+-- Dos respuestas dicen algo de terceros: "ese documento ya tiene boleto para el evento" (reserva) y
+-- "no hay cuenta con ese correo" (transferencia). Sin límite, una cuenta podría probar listas de cédulas
+-- o de correos. Cada respuesta así suma un intento; con 5 en la última hora la operación se
+-- rechaza. Las funciones que registran un intento lo hacen SIN lanzar error (devuelven un resultado
+-- vacío): un error desharía la transacción, y con ella el registro del intento.
+create table if not exists public.abuse_strikes (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  kind       text not null check (kind in ('doc_taken', 'email_unknown')),
+  created_at timestamptz not null default now()
+);
+create index if not exists abuse_strikes_user_idx on public.abuse_strikes (user_id, kind, created_at desc);
+-- Sin políticas: nadie la lee ni la escribe por la API; solo las funciones de abajo (security definer).
+alter table public.abuse_strikes enable row level security;
+revoke all on public.abuse_strikes from anon, authenticated;
+
+-- true si quien está en sesión ya sumó 5 intentos de estos tipos en la última hora.
+drop function if exists public.strikes_exhausted(text);
+create or replace function public.strikes_exhausted(p_kinds text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select count(*) >= 5 from public.abuse_strikes
+   where user_id = auth.uid() and kind = any(p_kinds) and created_at > now() - interval '1 hour'
+$$;
+
+-- Registra un intento de quien está en sesión (y borra los suyos de más de un día).
+create or replace function public.add_strike(p_kind text) returns void
+language sql security definer set search_path = public as $$
+  delete from public.abuse_strikes where user_id = auth.uid() and created_at < now() - interval '1 day';
+  insert into public.abuse_strikes (user_id, kind) values (auth.uid(), p_kind);
+$$;
+
+revoke execute on function public.strikes_exhausted(text[]) from public, anon, authenticated;
+revoke execute on function public.add_strike(text) from public, anon, authenticated;
+
 -- Reserva del público: uno o varios boletos a nombre de quien está en sesión.
 -- p_holders: [{ "name": "...", "doc": "...", "adult": true }, …]. Devuelve los códigos emitidos.
 -- Todas las reglas se comprueban aquí (no en el cliente) y en una sola transacción.
+-- Si algún documento ya tiene un boleto vigente para el evento devuelve un arreglo VACÍO (sin emitir
+-- nada) en vez de un error, para que el intento quede contado (ver abuse_strikes).
 -- La versión anterior recibía el enum pass_type; con pases libres recibe texto.
 drop function if exists public.reserve_tickets(uuid, pass_type, jsonb);
 create or replace function public.reserve_tickets(p_event_id uuid, p_pass text, p_holders jsonb)
@@ -578,10 +658,15 @@ declare
   v_code  text;
   v_name  text;
   v_doc   text;
+  v_docs  text[] := '{}'; -- documentos de la reserva, sin puntos ni guiones
   h       jsonb;
 begin
   if v_uid is null or app_role() is null then
     raise exception 'Inicia sesión para reservar.' using errcode = 'P0001';
+  end if;
+  if strikes_exhausted(array['doc_taken']) then
+    raise exception 'Hiciste varios intentos con documentos que ya tienen boleto. Intenta de nuevo en una hora.'
+      using errcode = 'P0001';
   end if;
 
   -- Bloquea el evento: las reservas de un mismo evento se atienden una a la vez.
@@ -608,6 +693,7 @@ begin
       using errcode = 'P0001';
   end if;
 
+  -- 1) Todos los titulares, antes de emitir nada.
   for h in select * from jsonb_array_elements(p_holders) loop
     v_name := btrim(coalesce(h ->> 'name', ''));
     v_doc  := upper(btrim(coalesce(h ->> 'doc', '')));
@@ -617,14 +703,26 @@ begin
     if v_doc !~ '^[0-9A-Z.\-]{5,20}$' then
       raise exception 'Documento inválido: %', v_doc using errcode = 'P0001';
     end if;
-    -- Un boleto vigente por persona y evento (los boletos son nominales): abrir varias cuentas no sirve
-    -- para acaparar. Cuenta también los de esta misma reserva, que ya se insertaron en la transacción.
     -- Se compara sin puntos ni guiones: "1.020.304" y "1020304" son el mismo documento.
-    if exists (select 1 from public.tickets
-                where event_id = p_event_id and status <> 'Cancelado'
-                  and regexp_replace(holder_doc, '[.\-]', '', 'g') = regexp_replace(v_doc, '[.\-]', '', 'g')) then
-      raise exception 'El documento % ya tiene un boleto para este evento (uno por persona).', v_doc using errcode = 'P0001';
+    if regexp_replace(v_doc, '[.\-]', '', 'g') = any(v_docs) then
+      raise exception 'El documento % está repetido en esta reserva (un boleto por persona).', v_doc using errcode = 'P0001';
     end if;
+    v_docs := v_docs || regexp_replace(v_doc, '[.\-]', '', 'g');
+  end loop;
+
+  -- 2) Un boleto vigente por persona y evento (los boletos son nominales): abrir varias cuentas no sirve
+  --    para acaparar. Revela algo de un tercero, así que cuenta como intento y no lanza error.
+  if exists (select 1 from public.tickets
+              where event_id = p_event_id and status <> 'Cancelado'
+                and regexp_replace(holder_doc, '[.\-]', '', 'g') = any(v_docs)) then
+    perform add_strike('doc_taken');
+    return '{}';
+  end if;
+
+  -- 3) Emisión.
+  for h in select * from jsonb_array_elements(p_holders) loop
+    v_name := btrim(coalesce(h ->> 'name', ''));
+    v_doc  := upper(btrim(coalesce(h ->> 'doc', '')));
 
     -- El código es único: si justo se repite, se genera otro.
     for attempt in 1..5 loop
@@ -678,7 +776,10 @@ end $$;
 -- ---------- Transferencia de boletos ----------
 -- El dueño pasa un boleto sin usar a otra cuenta, con el nombre y documento de quien irá.
 -- El boleto recibe un código nuevo: el QR anterior (capturas, PDF, correo) deja de valer.
--- Mismas ventanas que la cancelación: antes del día del evento. Devuelve el código nuevo.
+-- Mismas ventanas que la cancelación: antes del día del evento. Devuelve el código nuevo, o NULL si no hay
+-- ninguna cuenta activa con ese correo o si el documento ya tiene un boleto para el evento: los dos casos
+-- revelan algo de un tercero, así que cuentan como intento (ver abuse_strikes), no lanzan error y no se
+-- distinguen entre sí.
 create or replace function public.transfer_my_ticket(p_code text, p_email text, p_name text, p_doc text)
 returns text
 language plpgsql security definer set search_path = public, extensions as $$
@@ -705,28 +806,32 @@ begin
   if v_event.status in ('live', 'done') or v_event.starts_on <= (now() at time zone 'America/Bogota')::date then
     raise exception 'Ya no se puede transferir: el evento comienza hoy o ya empezó.' using errcode = 'P0001';
   end if;
-
-  select * into v_to from public.profiles where email = lower(btrim(p_email)) and active;
-  if not found then
-    raise exception 'No hay ninguna cuenta activa con ese correo. Pídele que se registre primero.' using errcode = 'P0001';
-  end if;
-  if v_to.id = auth.uid() then
-    raise exception 'Ese boleto ya es tuyo: escribe el correo de otra persona.' using errcode = 'P0001';
-  end if;
   if char_length(v_name) not between 1 and 120 then
     raise exception 'Escribe el nombre de quien usará el boleto.' using errcode = 'P0001';
   end if;
   if v_doc !~ '^[0-9A-Z.\-]{5,20}$' then
     raise exception 'Documento inválido: %', v_doc using errcode = 'P0001';
   end if;
-  if (select count(*) from public.tickets
-       where event_id = v_event.id and owner_id = v_to.id and status <> 'Cancelado') >= v_event.max_per_user then
-    raise exception 'Esa cuenta ya tiene el máximo de boletos para este evento.' using errcode = 'P0001';
+  if strikes_exhausted(array['doc_taken', 'email_unknown']) then
+    raise exception 'Hiciste varios intentos fallidos de transferencia. Intenta de nuevo en una hora.' using errcode = 'P0001';
   end if;
   if exists (select 1 from public.tickets
               where event_id = v_event.id and status <> 'Cancelado' and id <> v_ticket.id
                 and regexp_replace(holder_doc, '[.\-]', '', 'g') = regexp_replace(v_doc, '[.\-]', '', 'g')) then
-    raise exception 'El documento % ya tiene un boleto para este evento (uno por persona).', v_doc using errcode = 'P0001';
+    perform add_strike('doc_taken');
+    return null;
+  end if;
+  select * into v_to from public.profiles where email = lower(btrim(p_email)) and active;
+  if not found then
+    perform add_strike('email_unknown');
+    return null;
+  end if;
+  if v_to.id = auth.uid() then
+    raise exception 'Ese boleto ya es tuyo: escribe el correo de otra persona.' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.tickets
+       where event_id = v_event.id and owner_id = v_to.id and status <> 'Cancelado') >= v_event.max_per_user then
+    raise exception 'Esa cuenta ya tiene el máximo de boletos para este evento.' using errcode = 'P0001';
   end if;
 
   for attempt in 1..5 loop

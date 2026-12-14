@@ -46,5 +46,11 @@ jobs:
       - run: npx --no-install supabase start -x imgproxy,postgres-meta,supavisor
       # tests/db/globalSetup.ts lee las claves con `supabase status` y aplica supabase/schema.sql.
       - run: npm run test:db
+      # lib/types/supabase.ts debe coincidir con supabase/schema.sql (que los tests acaban de aplicar).
+      # Si falla: aplica el esquema en tu Supabase local, corre `npm run db:types` y sube el archivo.
+      - name: Tipos de la base al día
+        run: |
+          npm run db:types
+          git diff --exit-code -- lib/types/supabase.ts
       - if: always()
         run: npx --no-install supabase stop --no-backup

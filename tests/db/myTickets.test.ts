@@ -94,12 +94,13 @@ describe("transfer_my_ticket", () => {
     expectRule(await transfer(user, code, user.email), /ya es tuyo/);
   });
 
-  it("no transfiere a un correo sin cuenta ni a una cuenta desactivada", async () => {
+  it("no transfiere a un correo sin cuenta ni a una cuenta desactivada (devuelve null, sin error)", async () => {
     const { user, code } = await owner();
-    expectRule(await transfer(user, code, "nadie-registrado@example.com"), /No hay ninguna cuenta activa/);
+    expect(await transfer(user, code, "nadie-registrado@example.com")).toMatchObject({ data: null, error: null });
     const inactive = await createUser();
     await deactivate(inactive);
-    expectRule(await transfer(user, code, inactive.email), /No hay ninguna cuenta activa/);
+    expect(await transfer(user, code, inactive.email)).toMatchObject({ data: null, error: null });
+    expect((await ticketByCode(code))!.owner_id).toBe(user.id);
   });
 
   it("no transfiere el boleto de otra cuenta", async () => {
@@ -119,7 +120,23 @@ describe("transfer_my_ticket", () => {
     const { user: from, event, code } = await owner();
     const [to, other] = await Promise.all([createUser(), createUser()]);
     expect((await reserve(other, event.id, [holder("55443322")])).error).toBeNull();
-    expectRule(await transfer(from, code, to.email, "55.443.322"), /ya tiene un boleto/);
+    // Igual que un correo sin cuenta: null sin error, para no revelar qué documentos tienen boleto.
+    expect(await transfer(from, code, to.email, "55.443.322")).toMatchObject({ data: null, error: null });
+    expect((await ticketByCode(code))!.owner_id).toBe(from.id);
+  });
+
+  it("tras 5 intentos que revelan datos de terceros en una hora, rechaza la transferencia", async () => {
+    const { user: from, event, code } = await owner();
+    const [to, other] = await Promise.all([createUser(), createUser()]);
+    expect((await reserve(other, event.id, [holder("77665544")])).error).toBeNull();
+
+    // Correos sin cuenta y documentos con boleto suman en el mismo límite.
+    for (let i = 0; i < 3; i++) expect((await transfer(from, code, `nadie-${i}@example.com`)).data).toBeNull();
+    for (let i = 0; i < 2; i++) expect((await transfer(from, code, to.email, "77665544")).data).toBeNull();
+
+    // Ni siquiera un intento válido pasa durante la hora siguiente.
+    expectRule(await transfer(from, code, to.email), /varios intentos/);
+    expect((await ticketByCode(code))!.owner_id).toBe(from.id);
   });
 
   it("valida el nombre y el documento de quien usará el boleto", async () => {

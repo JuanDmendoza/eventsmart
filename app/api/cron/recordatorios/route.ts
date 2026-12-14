@@ -45,7 +45,7 @@ export async function GET(request: Request) {
       .order("code")
       .range(from, from + PAGE - 1);
     if (error) return Response.json({ error: error.message }, { status: 500 });
-    rows.push(...(data as unknown as Row[]));
+    rows.push(...(data satisfies Row[]));
     if (data.length < PAGE) break;
   }
 
