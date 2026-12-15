@@ -6,7 +6,7 @@ import { useActionState } from "react";
 import { login, resendConfirmation } from "@/app/(auth)/actions";
 import Captcha from "@/components/ui/Captcha";
 import { AuthTitle } from "./AuthShell";
-import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
+import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons, submitTo } from "./fields";
 
 const OAUTH_ERRORS: Record<string, string> = {
   google: "No se pudo iniciar sesión con Google. Intenta de nuevo o usa tu correo.",
@@ -27,7 +27,7 @@ export default function LoginForm() {
       <GoogleButton next={next} />
       <Divider>O continúa con tu correo</Divider>
 
-      <form className="space-y-4" action={action}>
+      <form className="space-y-4" onSubmit={submitTo(action)}>
         <input type="hidden" name="next" value={next} />
         <FormMessage state={state ?? (oauthError ? { error: oauthError } : undefined)} />
         <Field id="email" name="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />

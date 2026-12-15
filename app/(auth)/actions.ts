@@ -54,7 +54,6 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   if (!email || !password) return { error: "Ingresa tu correo y contraseña." };
 
   const remember = formData.get("remember") === "on";
-  await rememberSession(remember);
   const supabase = await createClient({ sessionOnly: !remember });
   const { data, error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken: captchaTokenOf(formData) } });
   if (error || !data.user) {
@@ -76,6 +75,8 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
     await supabase.auth.signOut();
     return { error: "Tu cuenta está desactivada. Escríbenos desde Contacto si crees que es un error." };
   }
+  // Solo con el inicio de sesión confirmado: un intento fallido no cambia la duración de la sesión que ya hubiera.
+  await rememberSession(remember);
   redirect(afterLogin((profile?.role as UserRole) ?? "user", safeNext(formData.get("next"))));
 }
 

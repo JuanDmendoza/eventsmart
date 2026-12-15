@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
-import { EVENT_IMAGES_FOLDER, INCIDENT_PHOTOS_FOLDER } from "@/lib/storage";
+import { EVENT_IMAGES_FOLDER, INCIDENT_PHOTOS_FOLDER, MAX_IMAGE_BYTES } from "@/lib/storage";
 
 /* =========================================================
    Cloudinary (solo servidor): firma de subidas y borrado.
@@ -37,6 +37,9 @@ export type SignedUpload = {
   uploadUrl: string;
   fields: Record<string, string>;
 };
+
+/** Respuesta de las acciones que firman subidas: la firma, o el motivo por el que no se dio. */
+export type SignUploadResult = SignedUpload | { error: string };
 
 /**
  * Parámetros para que el navegador suba UNA imagen directo a Cloudinary.
@@ -134,6 +137,58 @@ export function incidentPhotoViewUrl(stored: string): string | null {
     signature: sign(params, apiSecret),
   });
   return `https://api.cloudinary.com/v1_1/${cloudName}/image/download?${query}`;
+}
+
+/**
+ * Resultado de comprobar en Cloudinary una imagen recién subida:
+ * - ok: existe y pesa como máximo MAX_IMAGE_BYTES.
+ * - too_big: pesa más (ya se borró de Cloudinary).
+ * - missing: no existe (o no es de nuestra carpeta).
+ * - unknown: Cloudinary no respondió.
+ */
+export type UploadCheck = "ok" | "too_big" | "missing" | "unknown";
+
+/**
+ * El límite de 5 MB del navegador (validateImage) se puede saltar subiendo directo con la firma, y la
+ * subida firmada de Cloudinary no admite un tope de peso. Por eso, antes de guardar la URL, el servidor
+ * consulta el peso real con la Admin API y borra la imagen si se pasa.
+ */
+async function checkUpload(publicId: string, type: DeliveryType): Promise<UploadCheck> {
+  const { cloudName, apiKey, apiSecret } = config();
+  const path = publicId.split("/").map(encodeURIComponent).join("/");
+  try {
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/resources/image/${type}/${path}`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${apiKey}:${apiSecret}`).toString("base64")}` },
+      signal: AbortSignal.timeout(5000),
+      cache: "no-store",
+    });
+    if (res.status === 404) return "missing";
+    if (!res.ok) {
+      console.error("Cloudinary resource:", res.status, await res.text());
+      return "unknown";
+    }
+    const { bytes } = (await res.json()) as { bytes?: number };
+    if (typeof bytes !== "number") return "unknown";
+    if (bytes <= MAX_IMAGE_BYTES) return "ok";
+    await destroyImage(publicId, type);
+    return "too_big";
+  } catch (err) {
+    console.error("Cloudinary resource:", err);
+    return "unknown";
+  }
+}
+
+/** Comprueba una imagen de evento recién subida (ver checkUpload). */
+export function checkEventImage(url: string): Promise<UploadCheck> {
+  const publicId = eventImagePublicId(url);
+  return publicId ? checkUpload(publicId, "upload") : Promise.resolve("missing");
+}
+
+/** Comprueba una foto de incidencia recién subida (ver checkUpload). */
+export function checkIncidentPhoto(url: string): Promise<UploadCheck> {
+  const img = parseDeliveryUrl(url);
+  if (!img || !img.publicId.startsWith(`${INCIDENT_PHOTOS_FOLDER}/`)) return Promise.resolve("missing");
+  return checkUpload(img.publicId, img.type);
 }
 
 /** Borra una imagen de Cloudinary. No lanza: un archivo huérfano no debe romper el guardado. */

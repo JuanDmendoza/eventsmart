@@ -1,7 +1,7 @@
 import "server-only";
 
 import { requireRole } from "@/lib/auth";
-import { storedIncidentPhoto } from "@/lib/cloudinary";
+import { checkIncidentPhoto, storedIncidentPhoto } from "@/lib/cloudinary";
 import { clockOf } from "@/lib/dates";
 import { formatWhen } from "@/lib/services/events";
 import { daysUntil, entryClosedReason, lookupVariants } from "@/lib/services/ticketRules";
@@ -626,6 +626,11 @@ export async function reportIncident(gateId: string, input: IncidentInput): Prom
   if (!type) throw new Error("Elige el tipo de incidencia.");
   if (!URGENCIES.includes(input?.urgency)) throw new Error("Urgencia inválida.");
   if (photos.length > MAX_PHOTOS || !photos.every((p): p is string => p !== null)) throw new Error("Las fotos adjuntas no son válidas.");
+  // Peso real en Cloudinary (el límite del navegador se puede saltar). Si Cloudinary no responde se acepta:
+  // en la puerta importa más no perder el reporte que verificar la foto.
+  const checks = await Promise.all(photos.map(checkIncidentPhoto));
+  if (checks.includes("too_big")) throw new Error("Una de las fotos supera el máximo de 5 MB.");
+  if (checks.includes("missing")) throw new Error("Las fotos adjuntas no son válidas.");
 
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);

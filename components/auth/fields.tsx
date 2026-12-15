@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { loginWithGoogle } from "@/app/(auth)/actions";
 
@@ -114,6 +114,20 @@ export function Divider({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/**
+ * onSubmit que envía el formulario a la server action a mano. Con action={…} React vacía los campos no
+ * controlados al terminar y se perdería lo escrito si el servidor devuelve un error (mismo patrón que
+ * los formularios de contacto, reserva y panel). `canSubmit` permite frenar el envío (p. ej. claves distintas).
+ */
+export const submitTo =
+  (action: (fd: FormData) => void, canSubmit: () => boolean = () => true) =>
+  (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!canSubmit()) return;
+    const fd = new FormData(e.currentTarget);
+    startTransition(() => action(fd));
+  };
 
 export function SubmitButton({ children, pending = false }: { children: React.ReactNode; pending?: boolean }) {
   return (

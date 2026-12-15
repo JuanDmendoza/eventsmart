@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
-import { captchaTokenOf, verifyCaptcha } from "@/lib/captcha";
+import { captchaError, captchaTokenOf } from "@/lib/captcha";
 import { sendLater } from "@/lib/mail/send";
 import { buildIssuedMails } from "@/lib/mail/tickets";
 import { isPassName } from "@/lib/passes";
@@ -40,7 +40,8 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
   }
 
   // Anti-bots: al final, para no gastar el token (sirve una vez) en un formulario con errores.
-  if (!(await verifyCaptcha(captchaTokenOf(fd)))) return { error: "Completa la verificación de seguridad e intenta de nuevo." };
+  const captcha = await captchaError(captchaTokenOf(fd));
+  if (captcha) return { error: captcha };
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("reserve_tickets", { p_event_id: eventId, p_pass: pass, p_holders: holders });

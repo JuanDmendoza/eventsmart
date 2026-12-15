@@ -42,7 +42,9 @@ export const homeFor = (role: UserRole) => (role === "admin" ? "/admin" : role =
 export const afterLogin = (role: UserRole, next: string | null) => {
   const home = homeFor(role);
   const shared = next && (next.startsWith("/eventos/") || next === "/perfil" || next === "/restablecer");
-  return next && (next.startsWith(home) || home === "/admin" || shared) ? next : home;
+  // "/admin" o "/admin/…", nunca "/administrador" (misma regla que proxy.ts).
+  const own = next === home || next?.startsWith(`${home}/`);
+  return next && (own || home === "/admin" || shared) ? next : home;
 };
 
 /** Exige uno de los roles indicados; si no, redirige al login o al inicio del usuario. */
