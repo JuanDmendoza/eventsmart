@@ -3,6 +3,7 @@ import "server-only";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { splitLocale } from "@/lib/i18n/config";
 import { createClient } from "@/lib/supabase/server";
 import { initialsOf } from "@/lib/text";
 import type { UserRole } from "@/lib/types";
@@ -38,8 +39,11 @@ export const homeFor = (role: UserRole) => (role === "admin" ? "/admin" : role =
 /**
  * Destino tras iniciar sesión: `next` si cae dentro de la zona del rol (un cliente no va a /admin)
  * o es una página de cualquier cuenta (ficha de un evento, perfil, nueva contraseña); si no, el inicio del rol.
+ * Devuelve la ruta sin idioma: para la parte pública, quien redirige le antepone el suyo (localizePath).
  */
-export const afterLogin = (role: UserRole, next: string | null) => {
+export const afterLogin = (role: UserRole, rawNext: string | null) => {
+  // `next` se compara sin idioma ("/en/perfil" → "/perfil"); quien redirige vuelve a localizarlo.
+  const next = rawNext ? splitLocale(rawNext).path : null;
   const home = homeFor(role);
   const shared = next && (next.startsWith("/eventos/") || next === "/perfil" || next === "/restablecer");
   // "/admin" o "/admin/…", nunca "/administrador" (misma regla que proxy.ts).

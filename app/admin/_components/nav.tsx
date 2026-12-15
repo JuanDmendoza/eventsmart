@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTransition } from "react";
-import { logout } from "@/app/(auth)/actions";
+import { logout } from "@/app/[lang]/(auth)/actions";
 import type { EventStatus } from "@/lib/types";
 import { selectEvent } from "../actions";
 

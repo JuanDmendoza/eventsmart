@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidatePublicPath } from "@/lib/i18n/revalidate";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { checkEventImage, destroyImage, eventImagePublicId, signEventImageUpload, type SignUploadResult } from "@/lib/cloudinary";
@@ -188,7 +189,7 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
 
   // "layout" incluye /admin/eventos/[slug]/editar; si no, el navegador reutiliza la versión en caché del formulario con la imagen anterior.
   revalidatePath("/admin/eventos", "layout");
-  revalidatePath(`/eventos/${input.slug}`);
+  revalidatePublicPath(`/eventos/${input.slug}`);
   redirect("/admin/eventos");
 }
 
