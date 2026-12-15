@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { TicketValidator, clock } from "@/lib/models";
 import type { IncidentReport, ScanRecord, StaffStation, StationOccupancy, Ticket } from "@/lib/types";
 import { uploadImage } from "@/lib/uploadImage";
-import { findTicket, loadOfflineManifest, loadStation, sendIncident, signIncidentPhoto, validateTicket } from "../actions";
-import { loadManifest, loadQueue, saveManifest, saveQueue, validateOffline, type OfflineManifest } from "./offline";
+import { findTicket, loadOfflineManifest, loadStation, sendIncident, signIncidentPhoto, syncOfflineScan, validateTicket } from "../actions";
+import { drainQueue, loadManifest, loadQueue, saveManifest, saveQueue, validateOffline, type OfflineManifest } from "./offline";
 
 /** Cada cuánto se renueva la copia local de boletos mientras hay conexión. */
 const MANIFEST_REFRESH_MS = 5 * 60_000;
@@ -50,6 +50,8 @@ export function useValidator(station: StaffStation) {
   const [pendingSync, setPendingSync] = useState(0);
   // Lecturas que sin conexión dejaron entrar y el servidor rechazó al sincronizar (p. ej. ya ingresó por otra puerta).
   const [conflicts, setConflicts] = useState(0);
+  // Ingresos hechos sin conexión que el servidor ya no pudo registrar (el evento cerró o la puerta se borró).
+  const [unrecorded, setUnrecorded] = useState(0);
   const syncing = useRef(false);
 
   const applyManifest = useCallback((m: OfflineManifest | null) => {
@@ -76,32 +78,28 @@ export function useValidator(station: StaffStation) {
     return d;
   }, [gateId]);
 
-  /** Envía en orden las lecturas hechas sin conexión. Se detiene en la primera que falle (sigue sin señal). */
+  /** Envía en orden las lecturas hechas sin conexión (ver drainQueue). */
   const sync = useCallback(async () => {
     if (syncing.current) return;
-    const queue = loadQueue(gateId);
-    if (queue.length === 0) return;
+    if (loadQueue(gateId).length === 0) return;
     syncing.current = true;
-    let newConflicts = 0;
     try {
-      while (queue.length > 0) {
-        const item = queue[0];
-        try {
-          const r = await validateTicket(gateId, item.input, item.method, item.at);
-          if (item.status === "valid" && r.status !== "valid") newConflicts++;
-        } catch {
-          setOnline(false);
-          return;
-        }
-        queue.shift();
-        saveQueue(gateId, queue);
-        setPendingSync(queue.length);
+      const r = await drainQueue(gateId, (item) => syncOfflineScan(gateId, item.input, item.method, item.at), setPendingSync);
+      // Se suman aunque se haya detenido a la mitad: lo ya enviado salió de la cola.
+      if (r.conflicts) setConflicts((c) => c + r.conflicts);
+      if (r.unrecorded) setUnrecorded((c) => c + r.unrecorded);
+      if (!r.done) {
+        setOnline(false);
+        return;
       }
       setOnline(true);
-      if (newConflicts) setConflicts((c) => c + newConflicts);
       // El historial del servidor ya incluye lo sincronizado (con su resultado definitivo).
-      const d = await reloadStation();
-      setHistory(d.history);
+      try {
+        const d = await reloadStation();
+        setHistory(d.history);
+      } catch {
+        // Se vuelve a cargar con la próxima lectura o sincronización.
+      }
       void refreshManifest();
     } finally {
       syncing.current = false;
@@ -217,6 +215,8 @@ export function useValidator(station: StaffStation) {
     pendingSync,
     conflicts,
     dismissConflicts: () => setConflicts(0),
+    unrecorded,
+    dismissUnrecorded: () => setUnrecorded(0),
   };
 
   return { station, history, occupancy, loadError, validate, lookup, incidents, reportIncident, stats, paused, closed, offline };

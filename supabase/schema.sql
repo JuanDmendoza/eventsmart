@@ -209,14 +209,24 @@ language sql stable security definer set search_path = public as $$
   select role from public.profiles where id = auth.uid() and active
 $$;
 
--- Si hoy se admiten ingresos al evento: del primer al último día (hora de Colombia), o marcado
--- "en curso" por el admin; nunca si ya finalizó. Limita lo que el staff puede ver y validar
--- (mismas reglas que entryClosedReason en lib/services/tickets.ts).
+-- Cuándo termina un evento (hora de Colombia), en esta fórmula que se repite abajo:
+--   (ends_on + 1) + case when end_time < start_time then end_time else time '00:00' end
+-- Es decir, al acabar su último día o, si termina pasada la medianoche (hora de cierre menor que la
+-- de inicio), a la hora de cierre del día siguiente: una fiesta de 8 p. m. a 2 a. m. termina a las 2:00.
+-- Sin hora de inicio o de cierre, la comparación da null y cuenta el fin del día.
+-- Misma regla que eventEndsAt en lib/services/ticketRules.ts.
+
+-- Si ahora se admiten ingresos al evento: desde su primer día hasta que termina (hora de Colombia), o
+-- marcado "en curso" por el admin; nunca si ya finalizó. Limita lo que el staff puede ver y validar
+-- (mismas reglas que entryClosedReason en lib/services/ticketRules.ts).
 create or replace function public.event_accepts_entries(p_event_id uuid) returns boolean
 language sql stable set search_path = public as $$
   select coalesce((
     select e.status = 'live'
-        or (e.status <> 'done' and (now() at time zone 'America/Bogota')::date between e.starts_on and e.ends_on)
+        or (e.status <> 'done'
+            and (now() at time zone 'America/Bogota')::date >= e.starts_on
+            and (now() at time zone 'America/Bogota')
+                < (e.ends_on + 1) + case when e.end_time < e.start_time then e.end_time else time '00:00' end)
       from public.events e where e.id = p_event_id
   ), false)
 $$;
@@ -653,7 +663,6 @@ declare
   v_ticket_pass public.event_passes%rowtype;
   v_qty   integer;
   v_mine  integer;
-  v_today date := (now() at time zone 'America/Bogota')::date;
   v_codes text[] := '{}';
   v_code  text;
   v_name  text;
@@ -672,7 +681,10 @@ begin
   -- Bloquea el evento: las reservas de un mismo evento se atienden una a la vez.
   select * into v_event from public.events where id = p_event_id for update;
   if not found then raise exception 'El evento no existe.' using errcode = 'P0001'; end if;
-  if v_event.status not in ('selling', 'live') or v_event.ends_on < v_today then
+  -- Ya terminó (ver la fórmula junto a event_accepts_entries).
+  if v_event.status not in ('selling', 'live')
+     or (now() at time zone 'America/Bogota')
+        >= (v_event.ends_on + 1) + case when v_event.end_time < v_event.start_time then v_event.end_time else time '00:00' end then
     raise exception 'Este evento no tiene boletos a la venta.' using errcode = 'P0001';
   end if;
   if v_event.validation_paused then
@@ -902,7 +914,8 @@ drop policy if exists event_images_update on storage.objects;
 drop policy if exists event_images_delete on storage.objects;
 
 -- ---------- Finalización automática de eventos ----------
--- Un evento cuya fecha de cierre ya pasó (hora de Colombia) pasa a 'done'.
+-- Un evento que ya terminó (hora de Colombia; ver la fórmula junto a event_accepts_entries) pasa a 'done'.
+-- Uno que termina pasada la medianoche se finaliza tras su hora de cierre, no a las 00:00.
 -- Corre cada hora con pg_cron; el admin puede reactivarlo editándolo con fechas nuevas.
 create or replace function public.finalize_past_events() returns integer
 language plpgsql security definer set search_path = public as $$
@@ -912,7 +925,8 @@ begin
   update public.events
      set status = 'done'
    where status <> 'done'
-     and ends_on < (now() at time zone 'America/Bogota')::date;
+     and (now() at time zone 'America/Bogota')
+         >= (ends_on + 1) + case when end_time < start_time then end_time else time '00:00' end;
   get diagnostics n = row_count;
   return n;
 end $$;

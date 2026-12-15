@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth";
 import { destroyImage, eventImagePublicId, signEventImageUpload, type SignedUpload } from "@/lib/cloudinary";
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
+import { eventOver } from "@/lib/services/ticketRules";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_PASSES, PASS_NAME_MAX, isPassName } from "@/lib/passes";
 import type { EventStatus, PassOffer } from "@/lib/types";
@@ -34,9 +35,6 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const text = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
-
-/** Fecha de hoy (YYYY-MM-DD) en Colombia, comparable con las fechas de los eventos. */
-const todayInColombia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 
 /**
  * Crea o actualiza un evento. La imagen ya viene subida desde el navegador
@@ -120,9 +118,9 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
   if (input.category && !isEventCategory(input.category)) return { error: "Categoría inválida." };
   if (Object.keys(fields).length > 0) return { error: "Revisa los campos marcados.", fields };
 
-  // Misma regla que la finalización automática (public.finalize_past_events): un evento con la fecha
-  // de cierre vencida solo puede estar "Finalizado". Así tampoco se reactiva uno sin cambiarle las fechas.
-  if (input.status !== "done" && input.ends_on < todayInColombia()) {
+  // Misma regla que la finalización automática (public.finalize_past_events): un evento que ya terminó
+  // solo puede estar "Finalizado". Así tampoco se reactiva uno sin cambiarle las fechas.
+  if (input.status !== "done" && eventOver(input)) {
     return {
       error: "La fecha de cierre ya pasó: actualiza las fechas o deja el evento como Finalizado.",
       fields: { endsOn: "Elige una fecha de hoy en adelante." },

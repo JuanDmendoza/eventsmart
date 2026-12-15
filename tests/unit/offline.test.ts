@@ -6,11 +6,13 @@ import {
   saveManifest,
   saveQueue,
   validateOffline,
+  drainQueue,
   type OfflineManifest,
   type QueuedScan,
 } from "@/app/staff/_lib/offline";
 import { ticketQrHash, ticketQrPayload } from "@/lib/ticketQr";
-import type { OfflineTicket } from "@/lib/services/tickets";
+import type { OfflineTicket, SyncResult } from "@/lib/services/tickets";
+import type { ScanRecord } from "@/lib/types";
 
 /** localStorage en memoria (Node no lo trae sin opciones). */
 class MemoryStorage {
@@ -226,5 +228,47 @@ describe("copia local y cola", () => {
       },
     });
     expect(saveManifest(manifestWith([ticket("TKT-AAAAAAAAAA", "1")]))).toBe(false);
+  });
+});
+
+describe("drainQueue (sincronización de la cola)", () => {
+  const scan = (localId: number, status: QueuedScan["status"]): QueuedScan => ({
+    localId,
+    input: `TKT-${localId}`,
+    method: "manual",
+    at: localId,
+    status,
+  });
+  const ok = (status: ScanRecord["status"]): SyncResult => ({
+    record: { id: 1, status, input: "x", method: "manual", time: "00:00:00", at: 0 },
+  });
+
+  it("envía todo en orden y vacía la cola", async () => {
+    saveQueue(GATE, [scan(1, "valid"), scan(2, "invalid")]);
+    const sent: number[] = [];
+    const progress: number[] = [];
+    const r = await drainQueue(GATE, async (q) => (sent.push(q.localId), ok(q.status)), (n) => progress.push(n));
+    expect(sent).toEqual([1, 2]);
+    expect(progress).toEqual([1, 0]);
+    expect(r).toEqual({ conflicts: 0, unrecorded: 0, done: true });
+    expect(loadQueue(GATE)).toEqual([]);
+  });
+
+  it("sin respuesta del servidor se detiene y deja en cola esa lectura y las siguientes", async () => {
+    saveQueue(GATE, [scan(1, "valid"), scan(2, "valid"), scan(3, "valid")]);
+    let calls = 0;
+    const r = await drainQueue(GATE, async () => {
+      if (++calls === 2) throw new TypeError("Failed to fetch");
+      return ok("used"); // la primera ya había entrado por otra puerta
+    });
+    expect(r).toEqual({ conflicts: 1, unrecorded: 0, done: false });
+    expect(loadQueue(GATE).map((q) => q.localId)).toEqual([2, 3]);
+  });
+
+  it("un rechazo definitivo sale de la cola, no bloquea las siguientes y se avisa si había dejado entrar", async () => {
+    saveQueue(GATE, [scan(1, "valid"), scan(2, "invalid"), scan(3, "valid")]);
+    const r = await drainQueue(GATE, async (q) => (q.localId < 3 ? { rejected: "El evento ya terminó." } : ok("valid")));
+    expect(r).toEqual({ conflicts: 0, unrecorded: 1, done: true });
+    expect(loadQueue(GATE)).toEqual([]);
   });
 });

@@ -331,16 +331,31 @@ async function firstUses(supabase: Awaited<ReturnType<typeof createClient>>, tic
   return out;
 }
 
-type GateEvent = { validation_paused: boolean; status: EventStatus; starts_on: string; ends_on: string };
+type GateEvent = {
+  validation_paused: boolean;
+  status: EventStatus;
+  starts_on: string;
+  ends_on: string;
+  start_time: string | null;
+  end_time: string | null;
+};
+
+/** La puerta se borró. Es definitivo: una lectura en cola para ella no se podrá registrar nunca. */
+export class GateNotFoundError extends Error {
+  constructor() {
+    super("La puerta seleccionada ya no existe.");
+    this.name = "GateNotFoundError";
+  }
+}
 
 async function getGate(supabase: Awaited<ReturnType<typeof createClient>>, gateId: string) {
   const { data, error } = await supabase
     .from("gates")
-    .select("id, event_id, event:events(validation_paused, status, starts_on, ends_on)")
+    .select("id, event_id, event:events(validation_paused, status, starts_on, ends_on, start_time, end_time)")
     .eq("id", gateId)
     .maybeSingle();
   if (error) throw new Error(`No se pudo cargar la puerta: ${error.message}`);
-  if (!data) throw new Error("La puerta seleccionada ya no existe.");
+  if (!data) throw new GateNotFoundError();
   const row = data satisfies { id: string; event_id: string; event: GateEvent | null };
   return {
     id: row.id,
@@ -453,14 +468,23 @@ export async function lookupTicket(gateId: string, input: string): Promise<Ticke
  * Valida una lectura en la puerta y la deja registrada en access_logs.
  * El paso Confirmado → Ingresado es condicional, así dos puertas que leen el mismo QR
  * a la vez no pueden dejar entrar a las dos personas.
+ * `offline`: lectura hecha sin conexión que se sincroniza ahora, con su hora real (`scannedAt`).
  */
-export async function validateAtGate(gateId: string, input: string, method: "qr" | "manual", scannedAt?: Date): Promise<ScanRecord> {
+export async function validateAtGate(
+  gateId: string,
+  input: string,
+  method: "qr" | "manual",
+  offline?: { scannedAt?: Date },
+): Promise<ScanRecord> {
   const user = await requireRole("staff", "admin");
   const supabase = await createClient();
   const gate = await getGate(supabase, gateId);
 
-  // Validación pausada por el admin, o evento fuera de su fecha: no se busca ni se registra nada.
-  if (gate.paused || gate.closed) {
+  // Validación pausada por el admin, o evento cerrado: no se busca ni se registra nada.
+  // Una lectura sin conexión sí se registra aunque ahora esté en pausa: la persona ya entró (o no), y
+  // si no se registrara su boleto seguiría "Confirmado" y podría volver a usarse al reanudar.
+  // Con el evento cerrado la base ya no acepta lecturas del staff (RLS): se devuelve "closed" sin registrar.
+  if ((gate.paused && !offline) || gate.closed) {
     const now = new Date();
     return {
       id: -now.getTime(),
@@ -513,7 +537,7 @@ export async function validateAtGate(gateId: string, input: string, method: "qr"
       result: status,
       // Lectura hecha sin conexión que se sincroniza ahora: conserva su hora real
       // (la base solo la acepta si es de las últimas 12 horas; ver stamp_access_log).
-      ...(scannedAt ? { scanned_at: scannedAt.toISOString() } : {}),
+      ...(offline?.scannedAt ? { scanned_at: offline.scannedAt.toISOString() } : {}),
     })
     .select("id, scanned_at")
     .single();
@@ -542,6 +566,13 @@ export type OfflineTicket = Ticket & {
   /** SHA-256 (hex) del contenido completo de su QR firmado: permite reconocer un QR auténtico sin la clave. */
   qrHash: string;
 };
+
+/**
+ * Respuesta del servidor a una lectura sin conexión que se sincroniza: registrada (`record`), o rechazada
+ * de forma definitiva (`rejected`: el evento ya cerró o la puerta ya no existe), que no vale la pena reintentar.
+ * Un fallo pasajero (sin red, base caída) no se devuelve: la acción lanza y la lectura sigue en cola.
+ */
+export type SyncResult = { record: ScanRecord } | { rejected: string };
 
 export type OfflineManifest = {
   gateId: string;

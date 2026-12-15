@@ -152,7 +152,15 @@ export function Logo({ small = false }: { small?: boolean }) {
 }
 
 /** Aviso fijo mientras el admin mantiene la validación del evento en pausa. */
-type OfflineState = { online: boolean; manifestAt: number | null; pendingSync: number; conflicts: number; dismissConflicts: () => void };
+type OfflineState = {
+  online: boolean;
+  manifestAt: number | null;
+  pendingSync: number;
+  conflicts: number;
+  dismissConflicts: () => void;
+  unrecorded: number;
+  dismissUnrecorded: () => void;
+};
 
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 
@@ -183,6 +191,17 @@ export function OfflineBanner({ offline: o }: { offline: OfflineState }) {
             no {o.conflicts === 1 ? "era válido" : "eran válidos"}). Revisa el historial y avisa a tu supervisor.
           </span>
           <button type="button" onClick={o.dismissConflicts} className="cursor-pointer text-[11px] font-bold text-amber-700 hover:underline">
+            Entendido
+          </button>
+        </div>
+      )}
+      {o.unrecorded > 0 && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-[12.5px] font-bold text-amber-800">
+          <span>
+            ⚠ {o.unrecorded} {o.unrecorded === 1 ? "ingreso hecho" : "ingresos hechos"} sin conexión no se {o.unrecorded === 1 ? "pudo" : "pudieron"} registrar
+            porque el evento ya cerró (o la puerta se eliminó). Avisa a tu supervisor para que no falten en el reporte.
+          </span>
+          <button type="button" onClick={o.dismissUnrecorded} className="cursor-pointer text-[11px] font-bold text-amber-700 hover:underline">
             Entendido
           </button>
         </div>

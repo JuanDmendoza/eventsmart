@@ -87,6 +87,8 @@ export type EventInput = {
   status?: "live" | "selling" | "upcoming" | "done";
   starts_on?: string;
   ends_on?: string;
+  start_time?: string | null;
+  end_time?: string | null;
   capacity?: number;
   max_per_user?: number;
   user_cancellable?: boolean;
