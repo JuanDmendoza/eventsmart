@@ -2,7 +2,8 @@ import "server-only";
 
 import { autoTable } from "jspdf-autotable";
 import { BRAND, fileName, INK, MUTED, newPdf, pdfResponse, TABLE_STYLES } from "@/lib/exports/files";
-import { formatDayLong, type AdminEvent, type getReport } from "@/lib/services/admin";
+import { formatDayLong } from "@/lib/dates";
+import { type AdminEvent, type getReport } from "@/lib/services/admin";
 
 type Report = Awaited<ReturnType<typeof getReport>>;
 

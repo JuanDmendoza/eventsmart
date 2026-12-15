@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { resetPassword } from "@/app/(auth)/actions";
 import { AuthTitle } from "./AuthShell";
-import { FormMessage, PasswordField, SubmitButton } from "./fields";
+import { FormMessage, PasswordField, SubmitButton, submitTo } from "./fields";
 
 /** Paso 2 de la recuperación: llega con sesión desde el enlace del correo y elige la contraseña nueva. */
 export default function ResetPasswordForm({ email }: { email: string }) {
@@ -15,13 +15,7 @@ export default function ResetPasswordForm({ email }: { email: string }) {
   return (
     <>
       <AuthTitle lead="Nueva contraseña en" subtitle={`Elige una contraseña nueva para ${email}.`} />
-      <form
-        className="space-y-4"
-        action={action}
-        onSubmit={(e) => {
-          if (password !== confirm) e.preventDefault();
-        }}
-      >
+      <form className="space-y-4" onSubmit={submitTo(action, () => password === confirm)}>
         <FormMessage state={state} />
         <PasswordField
           id="password"

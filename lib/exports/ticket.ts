@@ -1,6 +1,7 @@
 import "server-only";
 
 import QRCode from "qrcode";
+import { addDays } from "@/lib/dates";
 import { BRAND, INK, MUTED, newPdf, pdfResponse } from "@/lib/exports/files";
 import type { TicketFile } from "@/lib/services/tickets";
 
@@ -82,12 +83,6 @@ export function ticketPdf(t: TicketFile) {
 /** Texto de iCalendar: escapa comas, punto y coma, barras y saltos de línea. */
 const ics = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 
-/** "2026-10-26" → "20261027" (DTEND de un evento de todo el día es exclusivo: el día siguiente). */
-function nextDay(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10).replace(/-/g, "");
-}
-
 /** Colombia no tiene horario de verano: siempre UTC−5. */
 const BOGOTA_OFFSET_H = 5;
 
@@ -107,7 +102,7 @@ const icsUtc = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3
  * Sin hora: evento de día completo.
  */
 function icsRange(e: TicketFile["event"]): string[] {
-  if (!e.startTime) return [`DTSTART;VALUE=DATE:${e.startsOn.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${nextDay(e.endsOn)}`];
+  if (!e.startTime) return [`DTSTART;VALUE=DATE:${e.startsOn.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${addDays(e.endsOn, 1).replace(/-/g, "")}`];
   const start = bogotaDate(e.startsOn, e.startTime);
   const end = bogotaDate(e.endsOn, e.endTime ?? "23:59");
   if (end <= start) end.setUTCDate(end.getUTCDate() + 1);

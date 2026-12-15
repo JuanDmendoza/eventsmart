@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
-import { captchaTokenOf, verifyCaptcha } from "@/lib/captcha";
+import { captchaError, captchaTokenOf } from "@/lib/captcha";
 import { sendLater } from "@/lib/mail/send";
 import { buildIssuedMails } from "@/lib/mail/tickets";
-import { DOC_RE, isPassName } from "@/lib/passes";
+import { isPassName } from "@/lib/passes";
+import { DOC_HINT, DOC_RE } from "@/lib/text";
 import { createClient } from "@/lib/supabase/server";
 
 export type ReserveState = { error?: string; codes?: string[] } | undefined;
@@ -34,12 +35,13 @@ export async function reserveTickets(_prev: ReserveState, fd: FormData): Promise
     const name = text(fd, `holder_${i}_name`);
     const doc = text(fd, `holder_${i}_doc`).toUpperCase();
     if (!name || name.length > 120) return { error: `Escribe el nombre del titular del boleto ${i + 1}.` };
-    if (!DOC_RE.test(doc)) return { error: `Documento inválido en el boleto ${i + 1} (5 a 20 números, letras, puntos o guiones).` };
+    if (!DOC_RE.test(doc)) return { error: `Documento inválido en el boleto ${i + 1} (${DOC_HINT}).` };
     holders.push({ name, doc, adult: fd.get(`holder_${i}_adult`) === "on" });
   }
 
   // Anti-bots: al final, para no gastar el token (sirve una vez) en un formulario con errores.
-  if (!(await verifyCaptcha(captchaTokenOf(fd)))) return { error: "Completa la verificación de seguridad e intenta de nuevo." };
+  const captcha = await captchaError(captchaTokenOf(fd));
+  if (captcha) return { error: captcha };
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("reserve_tickets", { p_event_id: eventId, p_pass: pass, p_holders: holders });

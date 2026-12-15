@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth";
-import { destroyImage, eventImagePublicId, signEventImageUpload, type SignedUpload } from "@/lib/cloudinary";
+import { checkEventImage, destroyImage, eventImagePublicId, signEventImageUpload, type SignUploadResult } from "@/lib/cloudinary";
+import { createRateLimiter } from "@/lib/rateLimit";
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
 import { eventOver } from "@/lib/services/ticketRules";
@@ -142,6 +143,14 @@ async function saveEventOnce(_prev: EventFormState, fd: FormData): Promise<Event
     if (capacityError) return capacityError;
   }
 
+  // Imagen nueva: su peso real en Cloudinary (el límite del navegador se puede saltar).
+  if (input.image_url && input.image_url !== previousImage) {
+    const check = await checkEventImage(input.image_url);
+    if (check === "too_big") return { error: "Revisa los campos marcados.", fields: { image: "La imagen supera el máximo de 5 MB." } };
+    if (check === "missing") return { error: "Revisa los campos marcados.", fields: { image: "La imagen ya no está disponible: súbela de nuevo." } };
+    if (check === "unknown") return { error: "No se pudo verificar la imagen. Intenta guardar de nuevo." };
+  }
+
   const { data: saved, error } = id
     ? await supabase.from("events").update(input).eq("id", id).select("id").single()
     : await supabase.from("events").insert(input).select("id").single();
@@ -219,9 +228,13 @@ async function checkCapacities(
   return undefined;
 }
 
+/** Firmas de subida por admin: de sobra para editar eventos, pero corta un bucle que llene Cloudinary. */
+const signLimit = createRateLimiter(30, 60 * 60 * 1000);
+
 /** Firma una subida directa a Cloudinary (una imagen, nombre decidido por el servidor). */
-export async function signImageUpload(): Promise<SignedUpload> {
-  await requireRole("admin");
+export async function signImageUpload(): Promise<SignUploadResult> {
+  const user = await requireRole("admin");
+  if (!signLimit(user.id)) return { error: "Subiste muchas imágenes seguidas. Espera un rato e intenta de nuevo." };
   return signEventImageUpload();
 }
 

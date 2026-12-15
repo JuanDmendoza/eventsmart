@@ -2,7 +2,8 @@
 
 import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/auth";
-import { signIncidentPhotoUpload, type SignedUpload } from "@/lib/cloudinary";
+import { signIncidentPhotoUpload, type SignUploadResult } from "@/lib/cloudinary";
+import { createRateLimiter } from "@/lib/rateLimit";
 import {
   GateNotFoundError,
   getOfflineManifest,
@@ -95,8 +96,12 @@ export async function sendIncident(gateId: string, input: IncidentInput): Promis
   }
 }
 
+/** Firmas de fotos por operador: 3 fotos por incidencia dan para 10 reportes por hora. */
+const photoSignLimit = createRateLimiter(30, 60 * 60 * 1000);
+
 /** Firma la subida directa de UNA foto de evidencia a Cloudinary. */
-export async function signIncidentPhoto(): Promise<SignedUpload> {
-  await requireRole("staff", "admin");
+export async function signIncidentPhoto(): Promise<SignUploadResult> {
+  const user = await requireRole("staff", "admin");
+  if (!photoSignLimit(user.id)) return { error: "Adjuntaste muchas fotos seguidas. Reporta la incidencia sin fotos o espera un rato." };
   return signIncidentPhotoUpload();
 }

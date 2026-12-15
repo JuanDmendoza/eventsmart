@@ -2,6 +2,7 @@ import "server-only";
 
 import { jsPDF } from "jspdf";
 import writeXlsxFile, { type Row } from "write-excel-file/node";
+import { TZ, todayLocal } from "@/lib/dates";
 
 /* =========================================================
    Generación de archivos descargables (Excel, CSV y PDF).
@@ -18,7 +19,7 @@ const BOGOTA_OFFSET_MS = 5 * 3_600_000;
 export const excelDate = (d: Date) => new Date(d.getTime() - BOGOTA_OFFSET_MS);
 
 const dateTimeFmt = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
+  timeZone: TZ,
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
@@ -32,7 +33,7 @@ export const localDateTime = (d: Date) => dateTimeFmt.format(d);
 
 /** "festival-sunset-2026-padron-2026-12-06.xlsx" */
 export const fileName = (slug: string, kind: string, ext: string) =>
-  `${slug}-${kind}-${new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date())}.${ext}`;
+  `${slug}-${kind}-${todayLocal()}.${ext}`;
 
 function download(body: BodyInit, name: string, type: string) {
   return new Response(body, {

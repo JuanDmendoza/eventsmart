@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { initialsOf } from "@/lib/text";
 import type { UserRole } from "@/lib/types";
 
 export type SessionUser = {
@@ -12,14 +13,6 @@ export type SessionUser = {
   initials: string;
   role: UserRole;
 };
-
-const initialsOf = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
 
 /** Usuario en sesión con su perfil, o null. Se memoiza por request. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
@@ -49,7 +42,9 @@ export const homeFor = (role: UserRole) => (role === "admin" ? "/admin" : role =
 export const afterLogin = (role: UserRole, next: string | null) => {
   const home = homeFor(role);
   const shared = next && (next.startsWith("/eventos/") || next === "/perfil" || next === "/restablecer");
-  return next && (next.startsWith(home) || home === "/admin" || shared) ? next : home;
+  // "/admin" o "/admin/…", nunca "/administrador" (misma regla que proxy.ts).
+  const own = next === home || next?.startsWith(`${home}/`);
+  return next && (own || home === "/admin" || shared) ? next : home;
 };
 
 /** Exige uno de los roles indicados; si no, redirige al login o al inicio del usuario. */

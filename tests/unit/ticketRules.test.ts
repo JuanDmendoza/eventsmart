@@ -5,10 +5,9 @@ import {
   eventEndsAt,
   eventOver,
   lookupVariants,
-  nowLocal,
-  todayLocal,
   type EventSchedule,
 } from "@/lib/services/ticketRules";
+import { nowLocal, todayLocal } from "@/lib/dates";
 
 /** Fija el reloj en un instante UTC. Colombia es UTC-5 todo el año (sin horario de verano). */
 const setNow = (iso: string) => vi.setSystemTime(new Date(iso));

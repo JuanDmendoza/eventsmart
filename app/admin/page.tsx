@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { FlowLegend, FlowLineChart } from "./_components/charts";
-import { formatDayLong, getDashboard, getSelectedEvent } from "@/lib/services/admin";
+import { formatDayLong } from "@/lib/dates";
+import { getDashboard, getSelectedEvent } from "@/lib/services/admin";
 import { Badge, Button, Card, CardTitle, EmptyState, Kpi, Pagination, PageHeader, Progress, TableShell, fmt, pct } from "./_components/ui";
 import Loading from "./loading";
 

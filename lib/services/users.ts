@@ -1,6 +1,7 @@
 import "server-only";
 
 import { requireRole } from "@/lib/auth";
+import { localDay } from "@/lib/dates";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
@@ -39,8 +40,6 @@ type ProfileRow = {
 };
 type StatsRow = { profile_id: string; tickets: number; scans: number };
 
-const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" });
-
 /** Todos los usuarios, del más reciente al más antiguo. */
 export async function getAdminUsers(): Promise<AdminUser[]> {
   await requireRole("admin");
@@ -71,10 +70,10 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
     email: p.email,
     dni: p.dni,
     role: p.role,
-    joinedOn: dayFmt.format(new Date(p.created_at)),
+    joinedOn: localDay(p.created_at),
     tickets: Number(byId.get(p.id)?.tickets ?? 0),
     scans: Number(byId.get(p.id)?.scans ?? 0),
     active: p.active,
-    deactivatedOn: p.deactivated_at ? dayFmt.format(new Date(p.deactivated_at)) : null,
+    deactivatedOn: p.deactivated_at ? localDay(p.deactivated_at) : null,
   }));
 }

@@ -1,5 +1,5 @@
 import type { PassType, Ticket as TicketData } from "@/lib/types";
-import { normalize } from "./text";
+import { normalize } from "@/lib/text";
 
 /**
  * Boleto de acceso. Sabe reconocerse a partir del contenido de un QR,
@@ -27,11 +27,6 @@ export class Ticket {
   static keyFromInput(input: string): string {
     const raw = input.trim().toUpperCase();
     return normalize(raw.startsWith(Ticket.QR_PREFIX) ? raw.slice(Ticket.QR_PREFIX.length) : raw);
-  }
-
-  /** Formato básico de documento (RUT/cédula/DNI): 6–12 caracteres, termina en dígito o K. */
-  static isDocFormat(s: string): boolean {
-    return /^[0-9]{5,11}[0-9K]$/.test(normalize(s));
   }
 
   /** Busca en una lista el boleto que corresponde a la entrada (QR, código o documento). */

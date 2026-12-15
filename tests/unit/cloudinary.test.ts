@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eventImagePublicId, incidentPhotoPublicId, incidentPhotoViewUrl, signIncidentPhotoUpload, storedIncidentPhoto } from "@/lib/cloudinary";
+import {
+  checkEventImage,
+  checkIncidentPhoto,
+  eventImagePublicId,
+  incidentPhotoPublicId,
+  incidentPhotoViewUrl,
+  signIncidentPhotoUpload,
+  storedIncidentPhoto,
+} from "@/lib/cloudinary";
+import { MAX_IMAGE_BYTES } from "@/lib/storage";
 
 /* URLs de Cloudinary: qué se acepta, qué se guarda y cómo se firman las fotos de incidencias. */
 
@@ -98,5 +107,47 @@ describe("signIncidentPhotoUpload", () => {
     expect(fields.type).toBe("authenticated");
     expect(fields.public_id).toMatch(/^eventsmart\/incidents\/[0-9a-f-]{36}$/);
     expect(fields.signature).toBe(apiSignature(fields));
+  });
+});
+
+describe("checkEventImage / checkIncidentPhoto (peso real en Cloudinary)", () => {
+  const fetchMock = vi.fn();
+  beforeAll(() => {
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+  const respond = (status: number, body: unknown = {}) => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+
+  it("acepta una imagen de hasta 5 MB y consulta la Admin API con las credenciales", async () => {
+    fetchMock.mockReset();
+    respond(200, { bytes: MAX_IMAGE_BYTES });
+    expect(await checkEventImage(`${BASE}/upload/v17/eventsmart/events/${UUID}.jpg`)).toBe("ok");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://api.cloudinary.com/v1_1/${CLOUD}/resources/image/upload/eventsmart/events/${UUID}`);
+    expect(init.headers.Authorization).toBe(`Basic ${Buffer.from(`123456:${SECRET}`).toString("base64")}`);
+  });
+
+  it("si pesa más, la borra de Cloudinary y avisa", async () => {
+    fetchMock.mockReset();
+    respond(200, { bytes: MAX_IMAGE_BYTES + 1 });
+    respond(200, { result: "ok" });
+    expect(await checkIncidentPhoto(`${BASE}/authenticated/v17/eventsmart/incidents/${UUID}.jpg`)).toBe("too_big");
+    expect(fetchMock.mock.calls[0][0]).toContain("/resources/image/authenticated/eventsmart/incidents/");
+    const [destroyUrl, destroyInit] = fetchMock.mock.calls[1];
+    expect(destroyUrl).toBe(`https://api.cloudinary.com/v1_1/${CLOUD}/image/destroy`);
+    expect(new URLSearchParams(destroyInit.body).get("type")).toBe("authenticated");
+  });
+
+  it("missing si no existe o no es de nuestra carpeta; unknown si Cloudinary falla", async () => {
+    fetchMock.mockReset();
+    respond(404);
+    expect(await checkEventImage(`${BASE}/upload/v17/eventsmart/events/${UUID}.jpg`)).toBe("missing");
+    expect(await checkEventImage("https://ejemplo.com/foto.jpg")).toBe("missing");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockRejectedValueOnce(new Error("timeout"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await checkEventImage(`${BASE}/upload/v17/eventsmart/events/${UUID}.jpg`)).toBe("unknown");
   });
 });

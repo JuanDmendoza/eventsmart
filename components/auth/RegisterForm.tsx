@@ -5,7 +5,7 @@ import { useActionState, useState } from "react";
 import { register } from "@/app/(auth)/actions";
 import Captcha from "@/components/ui/Captcha";
 import { AuthTitle } from "./AuthShell";
-import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons } from "./fields";
+import { Divider, Field, FormMessage, GoogleButton, PasswordField, SubmitButton, icons, submitTo } from "./fields";
 
 function strength(pw: string) {
   if (!pw) return 0;
@@ -40,13 +40,7 @@ export default function RegisterForm() {
       <GoogleButton />
       <Divider>O regístrate con tu correo</Divider>
 
-      <form
-        className="space-y-3.5"
-        action={action}
-        onSubmit={(e) => {
-          if (password !== confirm) e.preventDefault();
-        }}
-      >
+      <form className="space-y-3.5" onSubmit={submitTo(action, () => password === confirm)}>
         <FormMessage state={state} />
         <Field id="name" name="name" label="Nombre completo" icon={icons.user} placeholder="Ej. Sofía Velázquez" autoComplete="name" required />
         <Field id="email" name="email" label="Correo electrónico" icon={icons.mail} type="email" placeholder="tu@correo.com" autoComplete="email" required />

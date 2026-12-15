@@ -5,6 +5,7 @@ import { cache } from "react";
 import { requireRole } from "@/lib/auth";
 import { incidentPhotoViewUrl } from "@/lib/cloudinary";
 import { SELECTED_EVENT_COOKIE } from "@/lib/services/admin-constants";
+import { formatDateTime, localParts, pad2 } from "@/lib/dates";
 import { passTier } from "@/lib/passes";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
@@ -15,45 +16,9 @@ import type { Attendee, AttendeeStatus, EventStatus, IncidentUrgency, PassType, 
    Todas las funciones exigen rol admin; RLS lo vuelve a comprobar en la base.
    ========================================================= */
 
-/** Zona horaria en la que se muestran y agrupan las horas de ingreso. */
-const TZ = "America/Bogota";
+// Las fechas se muestran y agrupan en hora de Colombia (ver lib/dates.ts).
 
-// ---------- Utilidades de fecha ----------
-
-const partsFmt = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TZ,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-
-/** Fecha y hora local (TZ) de un timestamp ISO. */
-function localParts(iso: string) {
-  const p = Object.fromEntries(partsFmt.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), time: `${p.hour}:${p.minute}:${p.second}` };
-}
-
-const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-const MONTHS_LONG = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-
-/** "24 Oct 2026, 14:15" */
-function formatIssued(iso: string) {
-  const { day, time } = localParts(iso);
-  const [y, m, d] = day.split("-").map(Number);
-  return `${String(d).padStart(2, "0")} ${MONTHS[m - 1]} ${y}, ${time.slice(0, 5)}`;
-}
-
-/** "24 Octubre 2026" */
-export function formatDayLong(day: string) {
-  const [y, m, d] = day.split("-").map(Number);
-  return `${d} ${MONTHS_LONG[m - 1]} ${y}`;
-}
-
-const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+const hh = (h: number) => `${pad2(h)}:00`;
 
 // ---------- Evento seleccionado ----------
 
@@ -270,7 +235,7 @@ export async function getAttendees(event: AdminEvent) {
     name: t.holder_name,
     doc: t.holder_doc,
     access: passTier(t.pass),
-    issued: formatIssued(t.issued_at),
+    issued: formatDateTime(t.issued_at),
     status: t.status,
     pass: t.pass,
     zone: t.zone,
@@ -369,7 +334,7 @@ export async function getLiveAccess(event: AdminEvent) {
     photos: (r.photos ?? []).map(incidentPhotoViewUrl).filter((u): u is string => u !== null),
     gate: r.gate?.name ?? "Puerta eliminada",
     staff: r.staff?.full_name ?? "Operador desconocido",
-    at: formatIssued(r.created_at),
+    at: formatDateTime(r.created_at),
     resolved: r.resolved,
   }));
 
@@ -609,7 +574,7 @@ export async function getContactMessages(): Promise<ContactMessage[]> {
     ticketCode: m.ticket_code,
     message: m.message,
     handled: m.handled,
-    at: formatIssued(m.created_at),
+    at: formatDateTime(m.created_at),
     hasAccount: Boolean(m.user_id),
   }));
 }
