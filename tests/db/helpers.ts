@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { afterAll, expect, inject } from "vitest";
-import { todayLocal } from "@/lib/services/ticketRules";
+import { todayLocal } from "@/lib/dates";
 import type { DbTestConfig } from "./globalSetup";
 
 /* =========================================================

@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireRole } from "@/lib/auth";
 import { storedIncidentPhoto } from "@/lib/cloudinary";
+import { clockOf } from "@/lib/dates";
 import { formatWhen } from "@/lib/services/events";
 import { daysUntil, entryClosedReason, lookupVariants } from "@/lib/services/ticketRules";
 import { readTicketQr, ticketQrHash, ticketQrPayload } from "@/lib/ticketQr";
@@ -26,13 +27,6 @@ import type {
    - Cliente: sus boletos (RLS solo le deja ver los propios).
    - Staff: validar en una puerta, con registro en access_logs.
    ========================================================= */
-
-const TZ = "America/Bogota";
-
-const clockFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-
-/** "19:41:50" en hora de Colombia. */
-const clockOf = (iso: string) => clockFmt.format(new Date(iso));
 
 const STATUS_RANK: Record<EventStatus, number> = { live: 0, selling: 1, upcoming: 2, done: 3 };
 
@@ -493,7 +487,7 @@ export async function validateAtGate(
       detail: gate.closed ?? undefined,
       input: input.trim(),
       method,
-      time: clockOf(now.toISOString()),
+      time: clockOf(now),
       at: now.getTime(),
     };
   }

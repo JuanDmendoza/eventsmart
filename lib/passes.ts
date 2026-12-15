@@ -37,6 +37,3 @@ const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP",
 
 /** 180000 → "$ 180.000" · 0 → "Gratis" */
 export const formatPrice = (price: number) => (price === 0 ? "Gratis" : cop.format(price));
-
-/** Mismo formato de documento que exige la base (public.reserve_tickets). */
-export const DOC_RE = /^[0-9A-Z.\-]{5,20}$/;

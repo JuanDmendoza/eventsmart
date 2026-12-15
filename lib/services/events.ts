@@ -4,13 +4,12 @@ import { cache } from "react";
 import { getSessionUser, requireRole } from "@/lib/auth";
 import { fallbackBackground, type Festival, type TagTone } from "@/components/catalog/festivals";
 import { canonicalCity } from "@/lib/colombiaCities";
+import { monthLong, monthShort, pad2, parseDay } from "@/lib/dates";
 import { isEventCategory } from "@/lib/eventCategories";
 import { eventOver } from "@/lib/services/ticketRules";
 import { createClient } from "@/lib/supabase/server";
 import type { EventCategory, EventInput, EventItem, EventStatus, PassOffer, PublicPass } from "@/lib/types";
 
-const MONTHS_SHORT = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
-const MONTHS_LONG = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
 type EventRow = {
   id: string;
@@ -28,21 +27,13 @@ type EventRow = {
 
 type StatsRow = { event_id: string; reserved: number };
 
-/** Se separa a mano (no con `new Date`) para que la zona horaria no corra el día. */
-const parseDay = (iso: string) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return { y, m: m - 1, d };
-};
-
-const dd = (n: number) => String(n).padStart(2, "0");
-
 /** "24 - 26 Octubre, 2026" · "15 Enero, 2026" · "30 Oct - 02 Nov, 2026" */
 export function formatRange(startIso: string, endIso: string): string {
   const s = parseDay(startIso);
   const e = parseDay(endIso);
-  if (startIso === endIso) return `${dd(s.d)} ${MONTHS_LONG[s.m]}, ${s.y}`;
-  if (s.y === e.y && s.m === e.m) return `${dd(s.d)} - ${dd(e.d)} ${MONTHS_LONG[s.m]}, ${s.y}`;
-  return `${dd(s.d)} ${MONTHS_LONG[s.m].slice(0, 3)} - ${dd(e.d)} ${MONTHS_LONG[e.m].slice(0, 3)}, ${e.y}`;
+  if (startIso === endIso) return `${pad2(s.d)} ${monthLong(s.m)}, ${s.y}`;
+  if (s.y === e.y && s.m === e.m) return `${pad2(s.d)} - ${pad2(e.d)} ${monthLong(s.m)}, ${s.y}`;
+  return `${pad2(s.d)} ${monthShort(s.m)} - ${pad2(e.d)} ${monthShort(e.m)}, ${e.y}`;
 }
 
 /** "20:00:00" → "8:00 p. m." (hora de Colombia, como la guarda la base). null si no hay hora. */
@@ -75,8 +66,8 @@ function toEventItem(row: EventRow, reserved: number): EventItem {
   return {
     id: row.slug,
     name: row.name,
-    day: dd(s.d),
-    month: MONTHS_SHORT[s.m],
+    day: pad2(s.d),
+    month: monthShort(s.m).toUpperCase(),
     dates: formatRange(row.starts_on, row.ends_on),
     venue: row.venue,
     genre: row.genre ?? undefined,
@@ -194,7 +185,7 @@ export const getCatalogEvents = cache(async (): Promise<Festival[]> => {
       // Normaliza también los eventos guardados antes de que existiera el catálogo de ciudades.
       city: canonicalCity(row.city) ?? (row.city?.trim() || null),
       venue: row.venue,
-      date: `${dd(s.d)} ${MONTHS_SHORT[s.m]}`,
+      date: `${pad2(s.d)} ${monthShort(s.m).toUpperCase()}`,
       startsOn: row.starts_on,
       status: row.status,
       occupancy: Math.min(100, pct),

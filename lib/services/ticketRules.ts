@@ -1,3 +1,4 @@
+import { addDays, nowLocal, parseDay, todayLocal } from "@/lib/dates";
 import { Ticket as TicketModel } from "@/lib/models";
 import type { EventStatus } from "@/lib/types";
 
@@ -6,41 +7,11 @@ import type { EventStatus } from "@/lib/types";
    lib/services/tickets.ts y probadas en tests/unit.
    ========================================================= */
 
-const TZ = "America/Bogota";
-
-const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
-
-/** Fecha de hoy "YYYY-MM-DD" en Colombia. */
-export const todayLocal = () => dayFmt.format(new Date());
-
-const stampFmt = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TZ,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-
-/** Fecha y hora actuales en Colombia, "YYYY-MM-DDTHH:MM:SS" (se pueden comparar como texto). */
-export function nowLocal() {
-  const p = Object.fromEntries(stampFmt.formatToParts(new Date()).map((x) => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
-}
-
 /** Horario de un evento tal como lo guarda la base (horas "HH:MM:SS") o lo envía el formulario ("HH:MM"). */
 export type EventSchedule = { ends_on: string; start_time: string | null; end_time: string | null };
 
 /** "20:00" → "20:00:00"; "20:00:00" se deja igual. */
 const hms = (time: string) => (time.length === 5 ? `${time}:00` : time.slice(0, 8));
-
-/** Día siguiente a una fecha "YYYY-MM-DD". */
-const nextDay = (iso: string) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-};
 
 /**
  * Cuándo termina el evento (hora de Colombia, "YYYY-MM-DDTHH:MM:SS"): al acabar su último día o, si
@@ -50,7 +21,7 @@ const nextDay = (iso: string) => {
  */
 export function eventEndsAt(e: EventSchedule) {
   const overnight = e.start_time && e.end_time && hms(e.end_time) < hms(e.start_time);
-  return `${nextDay(e.ends_on)}T${overnight ? hms(e.end_time!) : "00:00:00"}`;
+  return `${addDays(e.ends_on, 1)}T${overnight ? hms(e.end_time!) : "00:00:00"}`;
 }
 
 /** Si el evento ya terminó (ver eventEndsAt). */
@@ -58,9 +29,9 @@ export const eventOver = (e: EventSchedule) => nowLocal() >= eventEndsAt(e);
 
 /** Días que faltan (en Colombia) para una fecha "YYYY-MM-DD"; negativo si ya pasó. */
 export function daysUntil(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const [ty, tm, td] = todayLocal().split("-").map(Number);
-  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000);
+  const { y, m, d } = parseDay(iso);
+  const t = parseDay(todayLocal());
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(t.y, t.m - 1, t.d)) / 86_400_000);
 }
 
 /** Variantes con las que puede estar guardado lo leído: "TKT-99214", "4892104K", "4892104-K", "4.892.104-K". */

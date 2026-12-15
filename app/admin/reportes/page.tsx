@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { formatDayLong, getReport, getSelectedEvent } from "@/lib/services/admin";
+import { formatDayLong } from "@/lib/dates";
+import { getReport, getSelectedEvent } from "@/lib/services/admin";
 import { HourlyBars } from "../_components/charts";
 import { Button, Card, EmptyState, PageHeader, TableShell, fmt, pct } from "../_components/ui";
 import Loading from "../loading";

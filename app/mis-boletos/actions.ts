@@ -5,7 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 import { sendLater } from "@/lib/mail/send";
 import { buildCancelledMails, buildIssuedMails, prepareTransferSentMail } from "@/lib/mail/tickets";
 import { notifyWaitlistLater } from "@/lib/mail/waitlist";
-import { DOC_RE } from "@/lib/passes";
+import { DOC_HINT, DOC_RE } from "@/lib/text";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -54,7 +54,7 @@ export async function transferMyTicket(_prev: TransferState, fd: FormData): Prom
   if (!CODE_RE.test(code)) return { error: "Solicitud inválida." };
   if (!EMAIL_RE.test(email) || email.length > 254) return { error: "Escribe el correo de la cuenta que recibirá el boleto." };
   if (!name || name.length > 120) return { error: "Escribe el nombre de quien usará el boleto." };
-  if (!DOC_RE.test(doc)) return { error: "Documento inválido (5 a 20 números, letras, puntos o guiones)." };
+  if (!DOC_RE.test(doc)) return { error: `Documento inválido (${DOC_HINT}).` };
 
   const supabase = await createClient();
   // La constancia para quien transfiere se arma antes: después ya no puede leer el boleto.

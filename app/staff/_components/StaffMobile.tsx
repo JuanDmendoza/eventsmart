@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Ticket as TicketModel, normalize } from "@/lib/models";
+import { DOC_MAX, initialsOf, isDocFormat, normalize } from "@/lib/text";
 import type { Ticket } from "@/lib/types";
 import { validateImage } from "@/lib/storage";
 import { feedback, type Incident, type NewIncident, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { ConnectionPill, Logo, OfflineBanner, PassBadge, ClosedBanner, PausedBanner, StationSelect, StatusTag, formatDoc, initials, statusMeta } from "./shared";
+import { ConnectionPill, Logo, OfflineBanner, PassBadge, ClosedBanner, PausedBanner, StationSelect, StatusTag, formatDoc, statusMeta } from "./shared";
 import type { Operator, StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -176,7 +176,7 @@ function Avatar({ status, name }: { status: Status; name?: string }) {
   const tone = status === "valid" ? "bg-emerald-50 text-emerald-600" : status === "used" ? "bg-amber-50 text-amber-600" : "bg-rose-50 text-rose-600";
   return (
     <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[10.5px] font-extrabold ${tone}`}>
-      {name ? initials(name) : "?"}
+      {name ? initialsOf(name) : "?"}
     </span>
   );
 }
@@ -238,7 +238,7 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
   const [result, setResult] = useState<Validation | null>(null);
 
   const formatted = formatDoc(doc);
-  const valid = TicketModel.isDocFormat(doc);
+  const valid = isDocFormat(doc);
 
   const reset = () => {
     setSearched(false);
@@ -250,7 +250,7 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
   const press = (k: string) => {
     reset();
     if (k === "⌫") setDoc((d) => d.slice(0, -1));
-    else setDoc((d) => (normalize(d).length >= 12 ? d : d + k));
+    else setDoc((d) => (normalize(d).length >= DOC_MAX ? d : d + k));
   };
 
   const clear = () => {
@@ -316,7 +316,7 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
         ticket ? (
           <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-full bg-brand-surface text-[12px] font-extrabold text-brand">{initials(ticket.holder)}</span>
+              <span className="flex size-10 items-center justify-center rounded-full bg-brand-surface text-[12px] font-extrabold text-brand">{initialsOf(ticket.holder)}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-[14.5px] font-extrabold text-ink">{ticket.holder}</p>
                 <p className="font-mono text-[10.5px] text-muted">DOC {ticket.doc} • Titular</p>

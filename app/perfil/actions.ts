@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
 import { passwordErrorMessage } from "@/lib/authErrors";
 import { CAPTCHA_ERROR, captchaTokenOf } from "@/lib/captcha";
-import { DOC_RE } from "@/lib/passes";
+import { DOC_HINT, DOC_RE } from "@/lib/text";
 import { createClient } from "@/lib/supabase/server";
 
 export type ProfileState = { error?: string; info?: string } | undefined;
@@ -19,7 +19,7 @@ export async function updateProfile(_prev: ProfileState, fd: FormData): Promise<
   const fullName = text(fd, "name").replace(/\s+/g, " ");
   const dni = text(fd, "dni").toUpperCase();
   if (fullName.length < 2 || fullName.length > 120) return { error: "Escribe tu nombre completo." };
-  if (dni && !DOC_RE.test(dni)) return { error: "Documento inválido (5 a 20 números, letras, puntos o guiones)." };
+  if (dni && !DOC_RE.test(dni)) return { error: `Documento inválido (${DOC_HINT}).` };
 
   const supabase = await createClient();
   const { error } = await supabase.from("profiles").update({ full_name: fullName, dni: dni || null }).eq("id", user.id);

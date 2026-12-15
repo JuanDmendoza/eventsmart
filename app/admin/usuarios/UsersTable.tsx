@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { formatDayShort } from "@/lib/dates";
 import type { AdminUser } from "@/lib/services/users";
+import { initialsOf } from "@/lib/text";
 import type { UserRole } from "@/lib/types";
 import { Badge, Card, Pagination, TableShell, fmt, type Tone } from "../_components/ui";
 import { setUserActive, updateUserRole } from "./actions";
@@ -17,21 +19,6 @@ const ROLE_INFO: Record<UserRole, { label: string; tone: Tone }> = {
 };
 
 const ROLES = Object.keys(ROLE_INFO) as UserRole[];
-
-const initialsOf = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
-
-/** "2026-11-30" → "30 Nov 2026" */
-const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-const formatDay = (iso: string) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]} ${y}`;
-};
 
 export default function UsersTable({ users, meId }: { users: AdminUser[]; meId: string }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -131,7 +118,7 @@ export default function UsersTable({ users, meId }: { users: AdminUser[]; meId: 
                     </div>
                   </td>
                   <td className="font-mono text-slate-600">{u.dni ?? "—"}</td>
-                  <td className="text-[12px] text-muted">{formatDay(u.joinedOn)}</td>
+                  <td className="text-[12px] text-muted">{formatDayShort(u.joinedOn)}</td>
                   <td className="text-[12px] text-muted">
                     {u.role === "user" ? (
                       <>
@@ -255,7 +242,7 @@ function StatusControl({ user, isMe }: { user: AdminUser; isMe: boolean }) {
           Activa
         </Badge>
       ) : (
-        <span title={user.deactivatedOn ? `Desde el ${formatDay(user.deactivatedOn)}` : undefined}>
+        <span title={user.deactivatedOn ? `Desde el ${formatDayShort(user.deactivatedOn)}` : undefined}>
           <Badge tone="red">Desactivada</Badge>
         </span>
       )}

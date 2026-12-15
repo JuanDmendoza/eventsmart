@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { addDays, todayLocal } from "@/lib/dates";
 import { mailEnabled, sendMail } from "@/lib/mail/send";
 import { buildReminderMails } from "@/lib/mail/tickets";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -26,9 +27,8 @@ export async function GET(request: Request) {
   if (!mailEnabled()) return Response.json({ error: "SMTP sin configurar." }, { status: 503 });
 
   const supabase = createAdminClient();
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
-  const [y, m, d] = today.split("-").map(Number);
-  const tomorrow = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  // Mañana, en hora de Colombia.
+  const tomorrow = addDays(todayLocal(), 1);
 
   // 1) Todos los boletos pendientes, por páginas (una sola consulta se corta en ~1000 filas).
   type Row = { code: string; owner_id: string; event_id: string };

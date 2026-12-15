@@ -1,7 +1,8 @@
 "use client";
 
 import { Ticket } from "@/lib/models";
-import { clock, normalize } from "@/lib/models/text";
+import { clock } from "@/lib/models/text";
+import { normalize } from "@/lib/text";
 import type { OfflineManifest, OfflineTicket, SyncResult } from "@/lib/services/tickets";
 import type { ScanRecord } from "@/lib/types";
 
