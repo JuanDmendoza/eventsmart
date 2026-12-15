@@ -1,9 +1,13 @@
+import { getDictionary, type Locale } from "@/lib/i18n";
+
 /** Mensajes para los errores de Supabase al cambiar la contraseña. */
-export const passwordErrorMessage = (code?: string) =>
-  code === "same_password"
-    ? "La contraseña nueva debe ser distinta de la anterior."
+export function passwordErrorMessage(code: string | undefined, locale: Locale = "es") {
+  const t = getDictionary(locale).auth;
+  return code === "same_password"
+    ? t.samePassword
     : code === "weak_password"
-      ? "Esa contraseña es muy débil: usa más caracteres y mezcla letras, números y símbolos."
+      ? t.weakPassword
       : code === "reauthentication_needed"
-        ? "Por seguridad, cierra sesión y usa ¿Olvidaste tu contraseña? para cambiarla."
-        : "No se pudo cambiar la contraseña. Intenta de nuevo.";
+        ? t.reauthNeeded
+        : t.passwordChangeFailed;
+}

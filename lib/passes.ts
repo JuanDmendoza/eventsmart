@@ -33,7 +33,11 @@ export function passTier(pass: PassType): AccessType {
   return "General";
 }
 
-const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+const cop = {
+  es: new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }),
+  en: new Intl.NumberFormat("en-US", { style: "currency", currency: "COP", maximumFractionDigits: 0 }),
+};
 
-/** 180000 → "$ 180.000" · 0 → "Gratis" */
-export const formatPrice = (price: number) => (price === 0 ? "Gratis" : cop.format(price));
+/** 180000 → "$ 180.000" · 0 → "Gratis"; en inglés: "COP 180,000" · "Free". El panel de admin usa "es". */
+export const formatPrice = (price: number, locale: "es" | "en" = "es") =>
+  price === 0 ? (locale === "en" ? "Free" : "Gratis") : cop[locale].format(price);
