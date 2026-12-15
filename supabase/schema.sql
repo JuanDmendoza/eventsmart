@@ -83,6 +83,11 @@ create table if not exists public.access_logs (
 
 -- Columnas agregadas después de crear las tablas (para bases que ya existían).
 alter table public.events add column if not exists image_url text;
+-- Hora del evento (hora de Colombia). Opcionales: un evento sin hora se muestra solo con su fecha.
+-- end_time puede ser menor que start_time: el evento termina pasada la medianoche.
+-- Van aquí, antes de event_accepts_entries: una función "language sql" se valida al crearla.
+alter table public.events add column if not exists start_time time;
+alter table public.events add column if not exists end_time time;
 -- Copia del correo de auth.users, para que el admin lo vea en Gestión de usuarios sin la clave de servicio.
 alter table public.profiles add column if not exists email text;
 -- Las cuentas no se borran: se desactivan. Así sus boletos y lecturas en puerta siguen ligados a la
@@ -473,11 +478,6 @@ drop policy if exists event_passes_admin on public.event_passes;
 create policy event_passes_select on public.event_passes for select using (true);
 create policy event_passes_admin on public.event_passes for all
   using (app_role() = 'admin') with check (app_role() = 'admin');
-
--- Hora del evento (hora de Colombia). Opcionales: un evento sin hora se muestra solo con su fecha.
--- end_time puede ser menor que start_time: el evento termina pasada la medianoche.
-alter table public.events add column if not exists start_time time;
-alter table public.events add column if not exists end_time time;
 
 -- Pases definidos por cada evento (antes era un enum fijo de 4 pases). El nombre es texto libre;
 -- los boletos guardan el nombre del pase con el que se emitieron.
