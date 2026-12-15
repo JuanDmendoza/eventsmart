@@ -684,7 +684,8 @@ begin
   -- Ya terminó (ver la fórmula junto a event_accepts_entries).
   if v_event.status not in ('selling', 'live')
      or (now() at time zone 'America/Bogota')
-        >= (v_event.ends_on + 1) + case when v_event.end_time < v_event.start_time then v_event.end_time else time '00:00' end then
+        -- El CASE va entre paréntesis: dentro de un IF, PL/pgSQL corta la condición en el primer THEN.
+        >= (v_event.ends_on + 1) + (case when v_event.end_time < v_event.start_time then v_event.end_time else time '00:00' end) then
     raise exception 'Este evento no tiene boletos a la venta.' using errcode = 'P0001';
   end if;
   if v_event.validation_paused then
