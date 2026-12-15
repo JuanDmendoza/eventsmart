@@ -3,7 +3,16 @@
 import { unstable_rethrow } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { signIncidentPhotoUpload, type SignedUpload } from "@/lib/cloudinary";
-import { getOfflineManifest, getStationData, lookupTicket, reportIncident, validateAtGate, type IncidentInput } from "@/lib/services/tickets";
+import {
+  GateNotFoundError,
+  getOfflineManifest,
+  getStationData,
+  lookupTicket,
+  reportIncident,
+  validateAtGate,
+  type IncidentInput,
+  type SyncResult,
+} from "@/lib/services/tickets";
 import type { IncidentReport } from "@/lib/types";
 
 /* Acciones del puesto de control. Cada servicio vuelve a exigir rol staff/admin.
@@ -29,23 +38,44 @@ export async function findTicket(gateId: string, input: string) {
   return lookupTicket(gateId, input);
 }
 
+function checkMethod(method: unknown): asserts method is "qr" | "manual" {
+  if (method !== "qr" && method !== "manual") throw new Error("Método inválido.");
+}
+
+/** Valida una lectura hecha ahora, con conexión. */
+export async function validateTicket(gateId: string, input: string, method: "qr" | "manual") {
+  checkGate(gateId);
+  checkInput(input);
+  checkMethod(method);
+  return validateAtGate(gateId, input, method);
+}
+
 /** Hora máxima hacia atrás de una lectura sin conexión que se sincroniza (la base aplica el mismo tope). */
 const OFFLINE_MAX_AGE_MS = 12 * 3_600_000;
 
 /**
- * Valida una lectura. `scannedAt` (ms) solo lo envía el modo sin conexión al sincronizar lo que leyó
- * sin señal: se acepta si es de las últimas 12 horas y no del futuro; si no, cuenta la hora actual.
+ * Envía una lectura hecha sin conexión. `scannedAt` (ms) es su hora real: se acepta si es de las
+ * últimas 12 horas y no del futuro; si no, cuenta la hora actual.
+ * Un rechazo definitivo se devuelve como dato (en producción Next oculta el mensaje de los errores
+ * lanzados); cualquier otro error se lanza, y el dispositivo deja la lectura en cola para reintentar.
  */
-export async function validateTicket(gateId: string, input: string, method: "qr" | "manual", scannedAt?: number) {
+export async function syncOfflineScan(gateId: string, input: string, method: "qr" | "manual", scannedAt: number): Promise<SyncResult> {
   checkGate(gateId);
   checkInput(input);
-  if (method !== "qr" && method !== "manual") throw new Error("Método inválido.");
+  checkMethod(method);
   const now = Date.now();
   const at =
     typeof scannedAt === "number" && Number.isFinite(scannedAt) && scannedAt <= now && scannedAt >= now - OFFLINE_MAX_AGE_MS
       ? new Date(scannedAt)
       : undefined;
-  return validateAtGate(gateId, input, method, at);
+  try {
+    const record = await validateAtGate(gateId, input, method, { scannedAt: at });
+    if (record.reason === "closed") return { rejected: record.detail ?? "El evento ya no admite ingresos." };
+    return { record };
+  } catch (err) {
+    if (err instanceof GateNotFoundError) return { rejected: err.message };
+    throw err;
+  }
 }
 
 /** Boletos del evento de la puerta, para validar si se cae la conexión. */

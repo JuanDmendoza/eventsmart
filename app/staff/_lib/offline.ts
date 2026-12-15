@@ -2,7 +2,7 @@
 
 import { Ticket } from "@/lib/models";
 import { clock, normalize } from "@/lib/models/text";
-import type { OfflineManifest, OfflineTicket } from "@/lib/services/tickets";
+import type { OfflineManifest, OfflineTicket, SyncResult } from "@/lib/services/tickets";
 import type { ScanRecord } from "@/lib/types";
 
 /* =========================================================
@@ -13,7 +13,9 @@ import type { ScanRecord } from "@/lib/types";
      y la lectura queda en cola con su hora real.
    - Al volver la conexión, la cola se envía en orden y el servidor
      decide de nuevo: si otra puerta ya había dejado entrar a ese
-     boleto, la lectura queda como reingreso ("conflicto").
+     boleto, la lectura queda como reingreso ("conflicto"). Una
+     pausa posterior no la frena; si el evento ya cerró, no se puede
+     registrar y se avisa al operador.
    Riesgo aceptado: dos puertas sin conexión pueden dejar entrar
    el mismo boleto; se detecta al sincronizar.
    ========================================================= */
@@ -80,6 +82,48 @@ export const saveQueue = (gateId: string, queue: QueuedScan[]) => {
   if (queue.length === 0) localStorage.removeItem(QUEUE_KEY(gateId));
   else write(QUEUE_KEY(gateId), queue);
 };
+
+export type DrainResult = {
+  /** Lecturas que dejaron entrar sin conexión y el servidor no aceptó como ingreso (p. ej. ya entró por otra puerta). */
+  conflicts: number;
+  /** Lecturas que dejaron entrar sin conexión y no se pudieron registrar (el evento ya cerró o la puerta ya no existe). */
+  unrecorded: number;
+  /** false si se detuvo porque el servidor no respondió: lo que falta sigue en cola. */
+  done: boolean;
+};
+
+/**
+ * Envía en orden las lecturas en cola, quitando cada una de la cola en cuanto el servidor responde.
+ * - Si `send` lanza (sin señal, servidor caído), se detiene: esa lectura y las siguientes se reintentan después.
+ * - Si el servidor la rechaza de forma definitiva, sale de la cola igual: reintentarla no cambiaría nada
+ *   y bloquearía las que vienen detrás. Si había dejado entrar a alguien, cuenta en `unrecorded`.
+ */
+export async function drainQueue(
+  gateId: string,
+  send: (item: QueuedScan) => Promise<SyncResult>,
+  onProgress?: (pending: number) => void,
+): Promise<DrainResult> {
+  const queue = loadQueue(gateId);
+  const result: DrainResult = { conflicts: 0, unrecorded: 0, done: false };
+  while (queue.length > 0) {
+    const item = queue[0];
+    let res: SyncResult;
+    try {
+      res = await send(item);
+    } catch {
+      return result;
+    }
+    if (item.status === "valid") {
+      if ("rejected" in res) result.unrecorded++;
+      else if (res.record.status !== "valid") result.conflicts++;
+    }
+    queue.shift();
+    saveQueue(gateId, queue);
+    onProgress?.(queue.length);
+  }
+  result.done = true;
+  return result;
+}
 
 /** Contenido de un QR de EventSmart en su forma canónica (como lo firma el servidor), o null si no lo es. */
 function canonicalQr(input: string): string | null {

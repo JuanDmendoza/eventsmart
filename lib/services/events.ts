@@ -5,6 +5,7 @@ import { getSessionUser, requireRole } from "@/lib/auth";
 import { fallbackBackground, type Festival, type TagTone } from "@/components/catalog/festivals";
 import { canonicalCity } from "@/lib/colombiaCities";
 import { isEventCategory } from "@/lib/eventCategories";
+import { eventOver } from "@/lib/services/ticketRules";
 import { createClient } from "@/lib/supabase/server";
 import type { EventCategory, EventInput, EventItem, EventStatus, PassOffer, PublicPass } from "@/lib/types";
 
@@ -267,11 +268,10 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
     left: p.capacity === null ? null : Math.min(available, Math.max(0, p.capacity - (reservedByPass.get(p.pass) ?? 0))),
   }));
   const category = isEventCategory(data.category ?? "") ? (data.category as EventCategory) : null;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 
   let closedReason: string | null = null;
   let soldOut = false;
-  if (data.status === "done" || data.ends_on < today) closedReason = "Este evento ya finalizó.";
+  if (data.status === "done" || eventOver(data)) closedReason = "Este evento ya finalizó.";
   else if (data.status === "upcoming") closedReason = "La venta de boletos aún no ha comenzado.";
   else if (data.validation_paused) closedReason = "La venta está pausada en este momento. Intenta más tarde.";
   else if (passes.length === 0) closedReason = "Este evento no tiene boletos a la venta en línea. Consulta en taquilla.";
