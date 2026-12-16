@@ -63,8 +63,9 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1320px] items-center justify-between px-6 py-3">
           <div className="flex items-center gap-4">
-            <Link href="/admin" aria-label="Volver al panel" title="Volver al panel">
+            <Link href="/admin" title="Volver al panel">
               <Logo />
+              <span className="sr-only"> · Volver al panel</span>
             </Link>
             <div className="border-l border-slate-200 pl-4">
               <h1 className="text-[14px] font-extrabold text-ink">EventSmart Access — {station.gateName}</h1>

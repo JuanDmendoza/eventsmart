@@ -69,8 +69,9 @@ function AccountContent() {
         href="/perfil"
         className="flex items-center gap-2 rounded-lg transition-opacity hover:opacity-80"
         title={t.nav.profileTitle(user.name)}
-        aria-label={t.nav.profileTitle(user.name)}
       >
+        {/* Nombre del enlace en texto (no aria-label): así coincide con lo que se ve (WCAG 2.5.3). */}
+        <span className="sr-only">{t.nav.profileTitle(user.name)}</span>
         <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-full border border-brand-border bg-brand-surface text-[11px] font-extrabold text-brand">
           {user.initials}
         </span>

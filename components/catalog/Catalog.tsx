@@ -179,7 +179,6 @@ export default function Catalog({ festivals }: { festivals: Festival[] }) {
               <li key={f.id} className="break-inside-avoid">
                 <Link
                   href={`/eventos/${f.id}`}
-                  aria-label={`${f.name} · ${t.catalog.tags[f.tag]} · ${f.date} · ${f.city ?? f.venue}`}
                   className="group relative mb-2.5 block h-[calc(var(--h)*0.66)] cursor-pointer break-inside-avoid outline-none focus-visible:ring-3 focus-visible:ring-brand overflow-hidden rounded-xl bg-ink shadow-[0_8px_24px_-6px_rgba(15,23,42,0.18)] md:mb-4 md:h-(--h) md:rounded-2xl"
                   style={{ "--h": `${f.height}px` } as React.CSSProperties}
                 >
@@ -199,7 +198,8 @@ export default function Catalog({ festivals }: { festivals: Festival[] }) {
                   </div>
                   <div className="absolute inset-0 flex flex-col justify-between bg-linear-to-b from-ink/35 via-transparent via-45% to-ink/80 p-2 md:p-3">
                     <div className="flex flex-wrap items-start justify-between gap-1 md:gap-2">
-                      <span aria-hidden="true" className="flex items-center gap-1 rounded-full border border-white/15 bg-ink/65 px-2 py-0.5 text-[8.5px] md:gap-1.5 md:px-2.5 md:py-1 md:text-[10px] font-extrabold tracking-[0.04em] text-white backdrop-blur-md">
+                      {/* Sin aria-label en la tarjeta: su nombre es el texto que se ve (fecha, estado, nombre y lugar). */}
+                      <span className="flex items-center gap-1 rounded-full border border-white/15 bg-ink/65 px-2 py-0.5 text-[8.5px] md:gap-1.5 md:px-2.5 md:py-1 md:text-[10px] font-extrabold tracking-[0.04em] text-white backdrop-blur-md">
                         <CalendarIcon />
                         {f.date}
                       </span>
