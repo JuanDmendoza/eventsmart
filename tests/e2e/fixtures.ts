@@ -146,6 +146,13 @@ export async function issueTicket(eventId: string, ownerId: string | null, holde
  * en el reporte sin abrir la traza.
  */
 export async function expectAccessible(page: Page, options: { exclude?: string[] } = {}) {
+  // Espera a que terminen las animaciones de entrada (opacidad, desplazamientos): a mitad de una,
+  // axe mediría un contraste que la persona no llega a ver. Las infinitas (indicadores) no se esperan.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
+  );
   let builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
   for (const selector of options.exclude ?? []) builder = builder.exclude(selector);
   const { violations } = await builder.analyze();

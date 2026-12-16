@@ -57,6 +57,9 @@ function TransferDialog({ code, onClose }: { code: string; onClose: () => void }
 
   const close = () => {
     if (done) router.refresh(); // el boleto ya no es tuyo: desaparece de la lista
+    // Primero se cierra el modal: mientras está abierto el resto de la página es inerte
+    // y el foco no podría volver al botón que lo abrió.
+    dialog.current?.close();
     onClose();
   };
 
