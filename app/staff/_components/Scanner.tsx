@@ -133,7 +133,9 @@ export default function Scanner({
 
   return (
     <div className={`relative overflow-hidden rounded-2xl bg-slate-950 ring-4 transition-[box-shadow] duration-300 ${ring} ${className}`}>
+      {/* La imagen de la cámara no aporta nada a un lector de pantalla: el resultado se anuncia aparte. */}
       <video
+        aria-hidden="true"
         ref={videoRef}
         playsInline
         muted
@@ -144,8 +146,12 @@ export default function Scanner({
 
       {error ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-white/10 text-xl text-white">📷</span>
-          <p className="max-w-[280px] text-[12.5px] leading-relaxed text-white/80">{errorText[error]}</p>
+          <span aria-hidden="true" className="flex size-11 items-center justify-center rounded-full bg-white/10 text-xl text-white">
+            📷
+          </span>
+          <p role="alert" className="max-w-[280px] text-[12.5px] leading-relaxed text-white/90">
+            {errorText[error]}
+          </p>
           {onManual && (
             <button type="button" onClick={onManual} className="cursor-pointer rounded-lg bg-white px-4 py-2 text-[12.5px] font-bold text-ink">
               Ir a ingreso manual
@@ -155,7 +161,7 @@ export default function Scanner({
       ) : (
         <>
           {/* Recuadro de enfoque: oscurece todo menos el centro */}
-          <div className="absolute left-1/2 top-1/2 aspect-square w-[62%] max-w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-2xl shadow-[0_0_0_9999px_rgba(2,6,23,0.55)]">
+          <div aria-hidden="true" className="absolute left-1/2 top-1/2 aspect-square w-[62%] max-w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-2xl shadow-[0_0_0_9999px_rgba(2,6,23,0.55)]">
             <span className="absolute -left-0.5 -top-0.5 size-8 rounded-tl-2xl border-l-4 border-t-4 border-brand-glow" />
             <span className="absolute -right-0.5 -top-0.5 size-8 rounded-tr-2xl border-r-4 border-t-4 border-brand-glow" />
             <span className="absolute -bottom-0.5 -left-0.5 size-8 rounded-bl-2xl border-b-4 border-l-4 border-brand-glow" />
@@ -170,7 +176,7 @@ export default function Scanner({
             )}
           </div>
           <p className="absolute inset-x-0 bottom-[12%] text-center text-[12px] font-semibold text-white/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.6)]">
-            {paused ? "Lectura en pausa" : hint}
+            {!ready ? <span className="sr-only">Iniciando cámara…</span> : paused ? "Lectura en pausa" : hint}
           </p>
         </>
       )}
@@ -184,10 +190,11 @@ export default function Scanner({
         <button
           type="button"
           onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
+          aria-label="Cambiar cámara"
           title="Cambiar cámara"
-          className="absolute bottom-3 right-3 flex size-9 cursor-pointer items-center justify-center rounded-full bg-white/90 text-ink shadow"
+          className="absolute bottom-3 right-3 flex size-11 cursor-pointer items-center justify-center rounded-full bg-white/90 text-ink shadow"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
             <path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2" />
           </svg>

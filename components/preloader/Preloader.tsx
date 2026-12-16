@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "@/components/i18n/I18nProvider";
 
 /* =========================================================
    EventSmart — Preloader (Tailwind + CSS)
@@ -112,7 +113,7 @@ function EventPhoto({ images, index }: { images: Promise<PreloaderImage[]>; inde
   return (
     <Image
       src={cardSrc(img.src)}
-      alt={img.name}
+      alt=""
       fill
       unoptimized
       priority
@@ -124,6 +125,7 @@ function EventPhoto({ images, index }: { images: Promise<PreloaderImage[]>; inde
 
 /** Contenido de la carta 5: el ticket criptográfico. */
 function TicketFace() {
+  const t = useT();
   return (
     <div className="flex h-full w-full flex-col items-center justify-between rounded bg-white px-2.5 py-3">
       <div className="flex items-center gap-[5px] text-[8px] font-extrabold tracking-[0.08em] text-ink">
@@ -140,7 +142,7 @@ function TicketFace() {
           ES
         </span>
       </div>
-      <span className="font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-600">✔ SHA-256 VERIFICADO</span>
+      <span className="font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-700">{t.preloader.verified}</span>
     </div>
   );
 }
@@ -158,11 +160,12 @@ function Badge({ className, label, pulse }: { className: string; label: string; 
 
 /** Carta 5: si hay una 5ª foto de evento la muestra; si no, el ticket. */
 function FifthCard({ images }: { images: Promise<PreloaderImage[]> }) {
+  const t = useT();
   if (!use(images)[4]) return <TicketFace />;
   return (
     <div className="photo-laser relative h-full w-full overflow-hidden rounded">
       <EventPhoto images={images} index={4} />
-      <Badge className="bg-brand/90 text-white" label="BOLETO DIGITAL" pulse />
+      <Badge className="bg-brand/90 text-white" label={t.preloader.digitalTicket} pulse />
     </div>
   );
 }
@@ -174,13 +177,16 @@ type PreloaderProps = {
   onFinish?: () => void;
   /** Clases extra para el contenedor (p. ej. el fundido de salida). */
   className?: string;
+  /** Botón "Saltar animación": termina el preloader al instante. */
+  onSkip?: () => void;
 };
 
 /**
  * Ocupa toda la pantalla por debajo del navbar (top-16), sobre fondo blanco.
  * Inspección: `?t=72` congela el frame, `?loop=1` lo repite.
  */
-export default function Preloader({ images, onFinish, className = "" }: PreloaderProps) {
+export default function Preloader({ images, onFinish, onSkip, className = "" }: PreloaderProps) {
+  const t = useT();
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const flourishRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef<HTMLSpanElement>(null);
@@ -261,20 +267,20 @@ export default function Preloader({ images, onFinish, className = "" }: Preloade
     "[transform:translate3d(0,40px,0)_scale(0.85)]";
 
   const photos = [
-    { photo: "photo-laser", tape: "tape-top", badge: "bg-brand/90 text-white", label: "AFORO EN VIVO", pulse: true },
-    { photo: "photo-crowd", tape: "tape-slant", badge: "bg-amber-500/90 text-ink", label: "97% RESERVADO", pulse: false },
-    { photo: "photo-dj", tape: "tape-top", badge: "bg-emerald-500/90 text-white", label: "ACCESO VALIDADO", pulse: true },
-    { photo: "photo-sunset", tape: "tape-right", badge: "bg-brand/90 text-white", label: "PRÓXIMO FESTIVAL", pulse: false },
+    { photo: "photo-laser", tape: "tape-top", badge: "bg-brand/90 text-white", label: t.preloader.badges[0], pulse: true },
+    { photo: "photo-crowd", tape: "tape-slant", badge: "bg-amber-500/90 text-ink", label: t.preloader.badges[1], pulse: false },
+    { photo: "photo-dj", tape: "tape-top", badge: "bg-emerald-500/90 text-white", label: t.preloader.badges[2], pulse: true },
+    { photo: "photo-sunset", tape: "tape-right", badge: "bg-brand/90 text-white", label: t.preloader.badges[3], pulse: false },
   ];
 
   return (
     <div
       className={`fixed inset-x-0 bottom-0 top-16 z-[100] flex select-none flex-col overflow-hidden bg-white ${className}`}
     >
-      <div className="dot-grid pointer-events-none absolute inset-0 opacity-35" />
+      <div aria-hidden="true" className="dot-grid pointer-events-none absolute inset-0 opacity-35" />
 
-      {/* Escenario central */}
-      <section className="relative z-[5] flex flex-1 items-center justify-center">
+      {/* Escenario central: pura animación, los lectores de pantalla solo oyen el estado de carga (abajo). */}
+      <section aria-hidden="true" className="relative z-[5] flex flex-1 items-center justify-center">
         <div className="relative flex items-center justify-center">
           <div
             ref={flourishRef}
@@ -338,7 +344,7 @@ export default function Preloader({ images, onFinish, className = "" }: Preloade
       {/* Footer */}
       <footer className="relative z-10 mx-auto flex w-full max-w-[1320px] items-center justify-between px-7 py-6 max-[900px]:py-[18px]">
         <div className="flex items-center gap-4">
-          <span className="flex animate-spin-slow items-center justify-center text-ink">
+          <span aria-hidden="true" className="flex animate-spin-slow items-center justify-center text-ink">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
               <line x1="12" y1="2" x2="12" y2="22" />
               <line x1="2" y1="12" x2="22" y2="12" />
@@ -346,21 +352,29 @@ export default function Preloader({ images, onFinish, className = "" }: Preloade
               <line x1="19.1" y1="4.9" x2="4.9" y2="19.1" />
             </svg>
           </span>
-          <div className="flex flex-col">
-            <span className="text-[9px] font-extrabold tracking-[0.12em] text-muted">CARGANDO EXPERIENCIA</span>
-            <span ref={counterRef} className="font-mono text-xl font-bold tracking-[-0.02em] text-brand">
+          <div className="flex flex-col" role="status">
+            <span className="text-[9px] font-extrabold tracking-[0.12em] text-muted">{t.preloader.loading}</span>
+            {/* El contador cambia 60 veces por segundo: no se anuncia. */}
+            <span ref={counterRef} aria-hidden="true" className="font-mono text-xl font-bold tracking-[-0.02em] text-brand">
               0%
             </span>
           </div>
+          {onSkip && (
+            // Visible al recibir el foco (primer Tab): quien navega con teclado no tiene que esperar la animación.
+            <button
+              type="button"
+              onClick={onSkip}
+              className="sr-only cursor-pointer rounded-lg border border-brand-border bg-white px-3 py-2 text-[12px] font-bold text-brand focus:not-sr-only focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              {t.preloader.skip}
+            </button>
+          )}
         </div>
-        <p className="max-w-[440px] text-right text-[11.5px] font-medium leading-[1.45] text-muted max-[900px]:hidden">
-          Festivales, aforo y accesos en tiempo real. Cada boleto validado con firma SHA-256 para que solo entre quien
-          tiene que entrar.
-        </p>
+        <p className="max-w-[440px] text-right text-[11.5px] font-medium leading-[1.45] text-muted max-[900px]:hidden">{t.preloader.tagline}</p>
       </footer>
 
       {/* Línea de progreso */}
-      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-ink/[0.06]">
+      <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-ink/[0.06]">
         <div
           ref={fillRef}
           className="h-full w-0 bg-linear-to-r from-brand to-brand-glow transition-[width] duration-100 ease-linear"

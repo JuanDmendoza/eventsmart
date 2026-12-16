@@ -11,6 +11,8 @@ type ErrorStateProps = {
   digest?: string;
   /** Acciones: botones o enlaces. Por defecto, volver al inicio. */
   children?: React.ReactNode;
+  /** Textos fijos (la parte pública los pasa traducidos; el panel usa los de español por defecto). */
+  labels?: { goHome: string; referenceCode: string };
   /** Ocupa toda la pantalla (páginas sueltas) o solo el área de contenido (dentro del panel). */
   fullScreen?: boolean;
 };
@@ -19,14 +21,18 @@ type ErrorStateProps = {
  * Pantalla común de "no encontrado" y "algo salió mal". Sin estado ni efectos: sirve tanto en
  * not-found.tsx (Server Component) como en los error.tsx (Client Components).
  */
-export default function ErrorState({ code, title, accent, message, digest, children, fullScreen = true }: ErrorStateProps) {
+const ES_LABELS = { goHome: "Ir al inicio", referenceCode: "Código de referencia:" };
+
+export default function ErrorState({ code, title, accent, message, digest, children, fullScreen = true, labels = ES_LABELS }: ErrorStateProps) {
+  // Dentro del panel ya hay un <main> (app/admin/layout.tsx): ahí basta un <section>.
+  const Root = fullScreen ? "main" : "section";
   return (
-    <main
-      className={`flex flex-1 items-center justify-center px-4 ${fullScreen ? "min-h-screen bg-slate-50 py-16" : "py-12"}`}
-    >
+    <Root id={fullScreen ? "contenido" : undefined} className={`flex flex-1 items-center justify-center px-4 ${fullScreen ? "min-h-screen bg-slate-50 py-16" : "py-12"}`}>
       <div className="relative w-full max-w-[460px] overflow-hidden rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div className="pointer-events-none absolute -top-24 left-1/2 size-[260px] -translate-x-1/2 rounded-full bg-brand/10 blur-3xl" />
-        <p className="relative font-display text-[72px] leading-none tracking-wide text-brand/90">{code}</p>
+        <div aria-hidden="true" className="pointer-events-none absolute -top-24 left-1/2 size-[260px] -translate-x-1/2 rounded-full bg-brand/10 blur-3xl" />
+        <p aria-hidden="true" className="relative font-display text-[72px] leading-none tracking-wide text-brand/90">
+          {code}
+        </p>
         <h1 className="relative mt-3 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
           {title}
           {accent && (
@@ -41,18 +47,18 @@ export default function ErrorState({ code, title, accent, message, digest, child
         <div className="relative mt-6 flex flex-wrap justify-center gap-2.5">
           {children ?? (
             <Link href="/" className={primaryButton}>
-              Ir al inicio
+              {labels.goHome}
             </Link>
           )}
         </div>
 
         {digest && (
-          <p className="relative mt-5 text-[11px] text-faint">
-            Código de referencia: <span className="font-mono">{digest}</span>
+          <p className="relative mt-5 text-[11px] text-muted">
+            {labels.referenceCode} <span className="font-mono">{digest}</span>
           </p>
         )}
       </div>
-    </main>
+    </Root>
   );
 }
 

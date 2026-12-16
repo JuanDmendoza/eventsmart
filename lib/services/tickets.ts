@@ -8,6 +8,7 @@ import { daysUntil, entryClosedReason, lookupVariants } from "@/lib/services/tic
 import { readTicketQr, ticketQrHash, ticketQrPayload } from "@/lib/ticketQr";
 import { fetchAll } from "@/lib/supabase/fetchAll";
 import { createClient } from "@/lib/supabase/server";
+import type { Locale } from "@/lib/i18n";
 import type {
   AttendeeStatus,
   EventStatus,
@@ -63,7 +64,8 @@ export { daysUntil, entryClosedReason };
 
 export type TicketCapacity = { live: boolean; current: number; max: number; gates: number };
 
-export async function getMyTickets() {
+/** Boletos del usuario en sesión; fechas y horas en `locale`. */
+export async function getMyTickets(locale: Locale = "es") {
   const user = await requireRole("user", "staff", "admin");
   const supabase = await createClient();
 
@@ -94,7 +96,7 @@ export async function getMyTickets() {
         city: r.event.city,
         status: r.event.status,
         startsOn: r.event.starts_on,
-        dates: formatWhen(r.event.starts_on, r.event.ends_on, r.event.start_time, r.event.end_time),
+        dates: formatWhen(r.event.starts_on, r.event.ends_on, r.event.start_time, r.event.end_time, locale),
         capacity: r.event.capacity,
       },
       // Mismas reglas que public.cancel_my_ticket (la base vuelve a comprobarlas).
@@ -163,7 +165,7 @@ export type TicketFile = {
 };
 
 /** Un boleto del usuario en sesión (solo los suyos, también para staff/admin), o null. */
-export async function getMyTicket(code: string): Promise<TicketFile | null> {
+export async function getMyTicket(code: string, locale: Locale = "es"): Promise<TicketFile | null> {
   const user = await requireRole("user", "staff", "admin");
   if (!/^[A-Z0-9-]{1,40}$/.test(code)) return null;
   const supabase = await createClient();
@@ -216,7 +218,7 @@ export async function getMyTicket(code: string): Promise<TicketFile | null> {
       endsOn: r.event.ends_on,
       startTime: r.event.start_time,
       endTime: r.event.end_time,
-      dates: formatWhen(r.event.starts_on, r.event.ends_on, r.event.start_time, r.event.end_time),
+      dates: formatWhen(r.event.starts_on, r.event.ends_on, r.event.start_time, r.event.end_time, locale),
     },
   };
 }

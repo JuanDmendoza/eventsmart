@@ -89,8 +89,12 @@ export const BRAND: [number, number, number] = [37, 99, 235];
 export const INK: [number, number, number] = [15, 23, 42];
 export const MUTED: [number, number, number] = [100, 116, 139];
 
+/** Rótulos fijos del PDF. Por defecto en español (exportes del panel); el boleto del cliente pasa los de su idioma. */
+export type PdfLabels = { generated: (when: string) => string; page: (p: number, of: number) => string };
+const PDF_ES: PdfLabels = { generated: (when) => `Generado: ${when}`, page: (p, of) => `Página ${p} de ${of}` };
+
 /** Documento con la cabecera de EventSmart. Devuelve la coordenada Y donde empieza el contenido. */
-export function newPdf(title: string, subtitle: string, orientation: "portrait" | "landscape" = "portrait") {
+export function newPdf(title: string, subtitle: string, orientation: "portrait" | "landscape" = "portrait", labels: PdfLabels = PDF_ES) {
   const doc = new jsPDF({ orientation, unit: "pt", format: "a4" });
   const w = doc.internal.pageSize.getWidth();
   doc.setFillColor(...BRAND);
@@ -101,7 +105,7 @@ export function newPdf(title: string, subtitle: string, orientation: "portrait" 
   doc.text("EventSmart", 40, 40);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(`Generado: ${localDateTime(new Date())}`, w - 40, 40, { align: "right" });
+  doc.text(labels.generated(localDateTime(new Date())), w - 40, 40, { align: "right" });
 
   doc.setTextColor(...INK);
   doc.setFont("helvetica", "bold");
@@ -115,7 +119,7 @@ export function newPdf(title: string, subtitle: string, orientation: "portrait" 
 }
 
 /** Numera las páginas al pie. Llamar justo antes de enviar. */
-export function pdfResponse(doc: jsPDF, name: string) {
+export function pdfResponse(doc: jsPDF, name: string, labels: PdfLabels = PDF_ES) {
   const pages = doc.getNumberOfPages();
   const w = doc.internal.pageSize.getWidth();
   const h = doc.internal.pageSize.getHeight();
@@ -124,7 +128,7 @@ export function pdfResponse(doc: jsPDF, name: string) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
-    doc.text(`EventSmart · Página ${p} de ${pages}`, w / 2, h - 20, { align: "center" });
+    doc.text(`EventSmart · ${labels.page(p, pages)}`, w / 2, h - 20, { align: "center" });
   }
   return download(new Uint8Array(doc.output("arraybuffer")), name, "application/pdf");
 }

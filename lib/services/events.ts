@@ -8,6 +8,7 @@ import { monthLong, monthShort, pad2, parseDay } from "@/lib/dates";
 import { isEventCategory } from "@/lib/eventCategories";
 import { eventOver } from "@/lib/services/ticketRules";
 import { createClient } from "@/lib/supabase/server";
+import { getDictionary, type Locale } from "@/lib/i18n";
 import type { EventCategory, EventInput, EventItem, EventStatus, PassOffer, PublicPass } from "@/lib/types";
 
 
@@ -27,35 +28,44 @@ type EventRow = {
 
 type StatsRow = { event_id: string; reserved: number };
 
-/** "24 - 26 Octubre, 2026" · "15 Enero, 2026" · "30 Oct - 02 Nov, 2026" */
-export function formatRange(startIso: string, endIso: string): string {
+/**
+ * "24 - 26 Octubre, 2026" · "15 Enero, 2026" · "30 Oct - 02 Nov, 2026"
+ * En inglés: "October 24 - 26, 2026" · "January 15, 2026" · "Oct 30 - Nov 02, 2026".
+ */
+export function formatRange(startIso: string, endIso: string, locale: Locale = "es"): string {
   const s = parseDay(startIso);
   const e = parseDay(endIso);
+  if (locale === "en") {
+    if (startIso === endIso) return `${monthLong(s.m, "en")} ${pad2(s.d)}, ${s.y}`;
+    if (s.y === e.y && s.m === e.m) return `${monthLong(s.m, "en")} ${pad2(s.d)} - ${pad2(e.d)}, ${s.y}`;
+    return `${monthShort(s.m, "en")} ${pad2(s.d)} - ${monthShort(e.m, "en")} ${pad2(e.d)}, ${e.y}`;
+  }
   if (startIso === endIso) return `${pad2(s.d)} ${monthLong(s.m)}, ${s.y}`;
   if (s.y === e.y && s.m === e.m) return `${pad2(s.d)} - ${pad2(e.d)} ${monthLong(s.m)}, ${s.y}`;
   return `${pad2(s.d)} ${monthShort(s.m)} - ${pad2(e.d)} ${monthShort(e.m)}, ${e.y}`;
 }
 
-/** "20:00:00" → "8:00 p. m." (hora de Colombia, como la guarda la base). null si no hay hora. */
-export function formatTime(time: string | null | undefined): string | null {
+/** "20:00:00" → "8:00 p. m." / "8:00 PM" (hora de Colombia, como la guarda la base). null si no hay hora. */
+export function formatTime(time: string | null | undefined, locale: Locale = "es"): string | null {
   const m = /^(\d{2}):(\d{2})/.exec(time ?? "");
   if (!m) return null;
   const h = Number(m[1]);
-  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "a. m." : "p. m."}`;
+  const f = getDictionary(locale).format;
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? f.am : f.pm}`;
 }
 
 /** "8:00 p. m. – 2:00 a. m." · "Desde las 8:00 p. m." · null si el evento no tiene hora. */
-export function formatSchedule(start: string | null | undefined, end: string | null | undefined): string | null {
-  const s = formatTime(start);
-  const e = formatTime(end);
+export function formatSchedule(start: string | null | undefined, end: string | null | undefined, locale: Locale = "es"): string | null {
+  const s = formatTime(start, locale);
+  const e = formatTime(end, locale);
   if (!s) return null;
-  return e ? `${s} – ${e}` : `Desde las ${s}`;
+  return e ? `${s} – ${e}` : getDictionary(locale).format.since(s);
 }
 
 /** Fechas y hora juntas: "24 - 26 Octubre, 2026 · 8:00 p. m. – 2:00 a. m.". */
-export function formatWhen(startsOn: string, endsOn: string, start?: string | null, end?: string | null): string {
-  const schedule = formatSchedule(start, end);
-  return schedule ? `${formatRange(startsOn, endsOn)} · ${schedule}` : formatRange(startsOn, endsOn);
+export function formatWhen(startsOn: string, endsOn: string, start?: string | null, end?: string | null, locale: Locale = "es"): string {
+  const schedule = formatSchedule(start, end, locale);
+  return schedule ? `${formatRange(startsOn, endsOn, locale)} · ${schedule}` : formatRange(startsOn, endsOn, locale);
 }
 
 /** "20:00:00" → "20:00" para un <input type="time">; "" si no hay hora. */
@@ -148,18 +158,13 @@ const sortPasses = (passes: PassRow[]): PassOffer[] =>
 /** Alturas del masonry: se reparten en ciclo para que la cuadrícula no quede uniforme. */
 const CARD_HEIGHTS = [300, 230, 220, 180, 330, 260, 290, 240];
 
-const STATUS_TAG: Record<EventStatus, { tag: string; tone: TagTone }> = {
-  live: { tag: "En curso", tone: "red" },
-  selling: { tag: "En venta", tone: "green" },
-  upcoming: { tag: "Próximamente", tone: "white" },
-  done: { tag: "Finalizado", tone: "white" },
-};
+const STATUS_TONE: Record<EventStatus, TagTone> = { live: "red", selling: "green", upcoming: "white", done: "white" };
 
 /**
  * Catálogo público de la portada: los eventos reales que aún no finalizaron, por fecha.
  * Memoizado por request: el preloader y el catálogo comparten una sola consulta.
  */
-export const getCatalogEvents = cache(async (): Promise<Festival[]> => {
+export const getCatalogEvents = cache(async (locale: Locale = "es"): Promise<Festival[]> => {
   const supabase = await createClient();
 
   const [events, stats] = await Promise.all([
@@ -178,14 +183,15 @@ export const getCatalogEvents = cache(async (): Promise<Festival[]> => {
     const s = parseDay(row.starts_on);
     const category = isEventCategory(row.category ?? "") ? (row.category as EventCategory) : null;
     const pct = row.capacity > 0 ? ((reserved.get(row.id) ?? 0) / row.capacity) * 100 : 0;
-    const status = pct >= 90 && row.status !== "live" ? { tag: "Últimos lugares", tone: "red" as TagTone } : STATUS_TAG[row.status];
+    // La etiqueta se traduce en el catálogo (t.catalog.tags); aquí solo va cuál es.
+    const status = pct >= 90 && row.status !== "live" ? { tag: "lastSeats" as const, tone: "red" as TagTone } : { tag: row.status, tone: STATUS_TONE[row.status] };
     return {
       id: row.slug,
       name: row.name,
       // Normaliza también los eventos guardados antes de que existiera el catálogo de ciudades.
       city: canonicalCity(row.city) ?? (row.city?.trim() || null),
       venue: row.venue,
-      date: `${pad2(s.d)} ${monthShort(s.m).toUpperCase()}`,
+      date: locale === "en" ? `${monthShort(s.m, "en").toUpperCase()} ${pad2(s.d)}` : `${pad2(s.d)} ${monthShort(s.m).toUpperCase()}`,
       startsOn: row.starts_on,
       status: row.status,
       occupancy: Math.min(100, pct),
@@ -209,7 +215,7 @@ export type PublicEvent = {
   genre: string | null;
   category: EventCategory | null;
   status: EventStatus;
-  /** "24 - 26 Octubre, 2026" */
+  /** "24 - 26 Octubre, 2026" (en el idioma pedido) */
   dates: string;
   /** "8:00 p. m. – 2:00 a. m.", o null si el evento no tiene hora. */
   schedule: string | null;
@@ -225,8 +231,8 @@ export type PublicEvent = {
   passes: PublicPass[];
   /** Si hay boletos a la venta ahora (mismas reglas que public.reserve_tickets). */
   onSale: boolean;
-  /** Por qué no se puede reservar, para mostrarlo en lugar del formulario. */
-  closedReason: string | null;
+  /** Por qué no se puede reservar (se traduce con t.event.closed), para mostrarlo en lugar del formulario. */
+  closedReason: ClosedReason | null;
   /** Agotado (en venta pero sin lugares): se ofrece la lista de espera. */
   soldOut: boolean;
 };
@@ -234,8 +240,10 @@ export type PublicEvent = {
 /** Datos de quien mira la ficha, para prellenar la reserva. null si no hay sesión. */
 export type Buyer = { name: string; doc: string | null; owned: number; waitlisted: boolean };
 
-/** Evento por su slug con sus pases y el aforo disponible, o null si no existe. */
-export async function getPublicEvent(slug: string): Promise<PublicEvent | null> {
+export type ClosedReason = keyof ReturnType<typeof getDictionary>["event"]["closed"];
+
+/** Evento por su slug con sus pases y el aforo disponible, o null si no existe. Fechas y horas en `locale`. */
+export async function getPublicEvent(slug: string, locale: Locale = "es"): Promise<PublicEvent | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("events")
@@ -260,14 +268,14 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
   }));
   const category = isEventCategory(data.category ?? "") ? (data.category as EventCategory) : null;
 
-  let closedReason: string | null = null;
+  let closedReason: ClosedReason | null = null;
   let soldOut = false;
-  if (data.status === "done" || eventOver(data)) closedReason = "Este evento ya finalizó.";
-  else if (data.status === "upcoming") closedReason = "La venta de boletos aún no ha comenzado.";
-  else if (data.validation_paused) closedReason = "La venta está pausada en este momento. Intenta más tarde.";
-  else if (passes.length === 0) closedReason = "Este evento no tiene boletos a la venta en línea. Consulta en taquilla.";
+  if (data.status === "done" || eventOver(data)) closedReason = "done";
+  else if (data.status === "upcoming") closedReason = "upcoming";
+  else if (data.validation_paused) closedReason = "paused";
+  else if (passes.length === 0) closedReason = "noPasses";
   else if (available === 0 || passes.every((p) => p.left === 0)) {
-    closedReason = "Boletos agotados.";
+    closedReason = "soldOut";
     soldOut = true;
   }
 
@@ -280,8 +288,8 @@ export async function getPublicEvent(slug: string): Promise<PublicEvent | null> 
     genre: data.genre,
     category,
     status: data.status as EventStatus,
-    dates: formatRange(data.starts_on, data.ends_on),
-    schedule: formatSchedule(data.start_time, data.end_time),
+    dates: formatRange(data.starts_on, data.ends_on, locale),
+    schedule: formatSchedule(data.start_time, data.end_time, locale),
     startsOn: data.starts_on,
     description: data.description,
     image: data.image_url?.startsWith("https://res.cloudinary.com/") ? data.image_url : null,

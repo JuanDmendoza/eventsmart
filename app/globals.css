@@ -13,8 +13,10 @@
   --color-frame: #b8cee2;
   --color-canvas: #f5f6f9;
   --color-ink: #0f172a;
-  --color-muted: #64748b;
-  --color-faint: #94a3b8;
+  /* Grises de texto con contraste AA (4.5:1) para texto pequeño: muted también sobre slate-100,
+     faint sobre blanco y slate-50. Antes faint era #94a3b8 (2.6:1), ilegible para baja visión. */
+  --color-muted: #5b6b80;
+  --color-faint: #64748b;
 
   --font-sans: var(--font-jakarta), -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: var(--font-anton), "Oswald", sans-serif;

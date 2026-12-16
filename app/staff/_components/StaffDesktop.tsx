@@ -4,7 +4,19 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { feedback, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { ConnectionPill, Logo, OfflineBanner, PassBadge, ClosedBanner, PausedBanner, StationSelect, StatusTag, statusMeta } from "./shared";
+import {
+  ClosedBanner,
+  ConnectionPill,
+  Logo,
+  OfflineBanner,
+  PassBadge,
+  PausedBanner,
+  ResultAnnouncer,
+  resultTitle,
+  StationSelect,
+  StatusTag,
+  statusMeta,
+} from "./shared";
 import type { StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -53,9 +65,10 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
           <div className="flex items-center gap-4">
             <Link href="/admin" title="Volver al panel">
               <Logo />
+              <span className="sr-only"> · Volver al panel</span>
             </Link>
             <div className="border-l border-slate-200 pl-4">
-              <p className="text-[14px] font-extrabold text-ink">EventSmart Access — {station.gateName}</p>
+              <h1 className="text-[14px] font-extrabold text-ink">EventSmart Access — {station.gateName}</h1>
               <p className="text-[11.5px] text-muted">
                 {station.eventName} • <span className="font-semibold text-brand">{station.terminal ? `Terminal ${station.terminal}` : station.zone}</span>
               </p>
@@ -76,6 +89,7 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
       </header>
 
       <main className="mx-auto grid max-w-[1320px] gap-5 px-6 py-6 lg:grid-cols-[400px_1fr]">
+        <ResultAnnouncer r={last} />
         {/* Columna izquierda: cámara + manual */}
         <div className="space-y-5">
           <Scanner
@@ -87,13 +101,15 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
             className="aspect-square w-full"
           />
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section aria-labelledby="validacion-manual" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-[14px] font-extrabold text-ink">Validación Manual por Cédula / DNI</h3>
+                <h2 id="validacion-manual" className="text-[14px] font-extrabold text-ink">
+                  Validación Manual por Cédula / DNI
+                </h2>
                 <p className="text-[11.5px] text-muted">Para pulseras rotas, celulares sin batería o contingencias.</p>
               </div>
-              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-700">FALLBACK</span>
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800">FALLBACK</span>
             </div>
             <form
               className="mt-3 flex gap-2"
@@ -106,20 +122,28 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
             >
               <input
                 autoFocus
+                aria-label="Documento o código del boleto"
+                autoComplete="off"
                 value={manual}
                 onChange={(e) => setManual(e.target.value)}
                 placeholder="Documento o código del boleto"
-                className="min-w-0 flex-1 rounded-lg border-2 border-slate-200 px-3 py-2.5 font-mono text-[14px] font-bold text-ink outline-none placeholder:font-sans placeholder:text-[12.5px] placeholder:font-normal placeholder:text-faint focus:border-brand"
+                className="min-w-0 flex-1 rounded-lg border-2 border-slate-200 px-3 py-2.5 font-mono text-[14px] font-bold text-ink outline-none placeholder:font-sans placeholder:text-[12.5px] placeholder:font-normal placeholder:text-muted focus:border-brand"
               />
               <button
                 type="submit"
                 disabled={busy}
                 className="cursor-pointer rounded-lg bg-brand px-4 text-[12.5px] font-bold text-white hover:bg-brand-dark disabled:cursor-wait disabled:bg-slate-300"
               >
-                {busy ? "Validando…" : "✓ Validar"}
+                {busy ? (
+                  "Validando…"
+                ) : (
+                  <>
+                    <span aria-hidden="true">✓ </span>Validar
+                  </>
+                )}
               </button>
             </form>
-            {occ && <p className="mt-3 text-right text-[10.5px] text-faint">{fmt(occ.reserved)} boletos activos para este evento</p>}
+            {occ && <p className="mt-3 text-right text-[10.5px] text-muted">{fmt(occ.reserved)} boletos activos para este evento</p>}
           </section>
         </div>
 
@@ -128,16 +152,17 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
           <OfflineBanner offline={v.offline} />
           {v.paused && <PausedBanner />}
           {!v.paused && v.closed && <ClosedBanner reason={v.closed} />}
-          <div className="grid grid-cols-3 gap-3">
+          {/* Leyenda visual de los tres estados; el resultado se anuncia con ResultAnnouncer. */}
+          <div aria-hidden="true" className="grid grid-cols-3 gap-3">
             {(["valid", "used", "invalid"] as Status[]).map((s) => {
               const m = statusMeta[s];
               const on = last?.status === s;
               return (
-                <div key={s} className={`rounded-xl border-2 px-3 py-2 transition-all ${on ? `${m.soft} border-current shadow-sm` : "border-slate-200 bg-white text-faint"}`}>
+                <div key={s} className={`rounded-xl border-2 px-3 py-2 transition-all ${on ? `${m.soft} border-current shadow-sm` : "border-slate-200 bg-white text-muted"}`}>
                   <p className="text-[11px] font-extrabold">
                     {m.icon} {s === "valid" ? "VÁLIDO" : s === "used" ? "YA UTILIZADO" : "DENEGADO"}
                   </p>
-                  <p className="text-[10.5px] font-semibold opacity-80">{m.sub}</p>
+                  <p className="text-[10.5px] font-semibold">{m.sub}</p>
                 </div>
               );
             })}
@@ -146,24 +171,24 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
           {last ? <BigResult r={last} /> : <Waiting />}
           {v.loadError && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[12px] font-semibold text-amber-700">{v.loadError}</p>}
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section aria-labelledby="historial" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-[14px] font-extrabold text-ink">
+              <h2 id="historial" className="text-[14px] font-extrabold text-ink">
                 Historial en Vivo de Validaciones <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold text-muted">Últimos 6</span>
-              </h3>
-              <button type="button" onClick={() => exportCsv(v.history, station.gateName)} className="cursor-pointer text-[11.5px] font-bold text-rose-600 hover:underline">
-                ⤓ Exportar Auditoría CSV
+              </h2>
+              <button type="button" onClick={() => exportCsv(v.history, station.gateName)} className="cursor-pointer text-[11.5px] font-bold text-rose-700 hover:underline">
+                <span aria-hidden="true">⤓ </span>Exportar Auditoría CSV
               </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-[12px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-[10px] font-extrabold tracking-[0.06em] text-muted">
-                    <th className="py-2">HORA</th>
-                    <th>CÓDIGO BOLETO</th>
-                    <th>NOMBRE ASISTENTE</th>
-                    <th>TIPO PASE</th>
-                    <th>ESTADO / RESULTADO</th>
+                    <th scope="col" className="py-2">HORA</th>
+                    <th scope="col">CÓDIGO BOLETO</th>
+                    <th scope="col">NOMBRE ASISTENTE</th>
+                    <th scope="col">TIPO PASE</th>
+                    <th scope="col">ESTADO / RESULTADO</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -171,7 +196,7 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
                     <tr key={h.id} className={h.status === "used" ? "bg-amber-50/60" : h.status === "invalid" ? "bg-rose-50/60" : ""}>
                       <td className="py-2 font-mono font-bold text-ink">{h.time}</td>
                       <td className="font-mono text-muted">{h.ticket?.code ?? h.input.slice(0, 14)}</td>
-                      <td className={`font-bold ${h.ticket ? "text-ink" : "text-rose-600"}`}>{h.ticket?.holder ?? "Código No Registrado"}</td>
+                      <td className={`font-bold ${h.ticket ? "text-ink" : "text-rose-700"}`}>{h.ticket?.holder ?? "Código No Registrado"}</td>
                       <td>
                         <PassBadge pass={h.ticket?.pass} />
                       </td>
@@ -192,7 +217,14 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
             </div>
             <div className="mt-4 flex items-center gap-3 border-t border-slate-100 pt-3 text-[11px]">
               <span className="font-extrabold tracking-[0.06em] text-muted">AFORO DEL EVENTO:</span>
-              <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+              <div
+                role="progressbar"
+                aria-label="Aforo del evento"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(occPct, 100)}
+                className="flex h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
+              >
                 <span className="h-full bg-emerald-500" style={{ width: `${Math.min(occPct, 50)}%` }} />
                 <span className="h-full bg-amber-400" style={{ width: `${Math.max(0, occPct - 50)}%` }} />
               </div>
@@ -200,7 +232,7 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
                 {occ ? `${fmt(occ.checkedIn)} / ${fmt(occ.capacity)} (${occPct}%)` : "—"}
               </span>
               <span className="flex items-center gap-1 text-muted">
-                <span className="size-1.5 rounded-full bg-emerald-500" /> Registro en línea
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" /> Registro en línea
               </span>
             </div>
           </section>
@@ -213,7 +245,9 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
 function Waiting() {
   return (
     <div className="flex h-[260px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white text-center">
-      <span className="text-3xl">⌁</span>
+      <span aria-hidden="true" className="text-3xl">
+        ⌁
+      </span>
       <p className="mt-2 text-[15px] font-extrabold text-ink">Esperando lectura…</p>
       <p className="text-[12px] text-muted">Escanee un QR o ingrese un documento manualmente.</p>
     </div>
@@ -224,44 +258,44 @@ function BigResult({ r }: { r: Validation }) {
   const m = statusMeta[r.status];
   const t = r.ticket;
   return (
-    <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-live="assertive">
+    <article aria-labelledby="resultado" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className={`flex items-center justify-between px-6 py-5 text-white ${m.bg}`}>
         <div className="flex items-center gap-4">
-          <span className="flex size-14 items-center justify-center rounded-full bg-white/25 text-3xl font-black">{m.icon}</span>
+          <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-full bg-white/25 text-3xl font-black">{m.icon}</span>
           <div>
             <span className="rounded bg-white/20 px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-[0.06em]">
               {r.offline ? "SIN CONEXIÓN • PENDIENTE DE ENVIAR • " : r.ms !== undefined && `CONFIRMACIÓN EN ${(r.ms / 1000).toFixed(2)}s • `}
               {r.method === "qr" ? "QR" : "MANUAL"}
             </span>
-            <p className="mt-1 text-[26px] font-extrabold leading-none">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "closed" ? "FUERA DE FECHA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : r.status === "valid" ? "ACCESO VÁLIDO" : m.title}
-            </p>
-            <p className="mt-1 text-[12.5px] font-semibold text-white/85">{t ? `${t.pass === "General" ? "Entrada General" : t.pass} ${t.code}` : m.sub}</p>
+            <h2 id="resultado" className="mt-1 text-[26px] font-extrabold leading-none">
+              {resultTitle(r, "ACCESO VÁLIDO")}
+            </h2>
+            <p className="mt-1 text-[12.5px] font-semibold text-white/90">{t ? `${t.pass === "General" ? "Entrada General" : t.pass} ${t.code}` : m.sub}</p>
           </div>
         </div>
         <div className="text-right">
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-white/80">HORA EXACTA</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-white/90">HORA EXACTA</p>
           <p className="font-mono text-[24px] font-bold">{r.time}</p>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-6 px-6 py-5">
         <div>
-          <p className="text-[10px] font-extrabold tracking-[0.06em] text-faint">TITULAR DEL BOLETO</p>
+          <p className="text-[10px] font-extrabold tracking-[0.06em] text-muted">TITULAR DEL BOLETO</p>
           <p className="text-[19px] font-extrabold text-ink">{t?.holder ?? "No registrado"}</p>
           <p className="text-[12px] text-muted">{t ? <>Documento: <strong className="font-mono text-ink">{t.doc}</strong></> : <span className="font-mono">Leído: {r.input.slice(0, 40)}</span>}</p>
           {t && (
-            <span className={`mt-2 inline-block rounded-md border px-2 py-0.5 text-[10.5px] font-bold ${t.adult ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+            <span className={`mt-2 inline-block rounded-md border px-2 py-0.5 text-[10.5px] font-bold ${t.adult ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
               {t.adult ? "✓ Mayor de Edad (+18)" : "⚠ Menor de edad"}
             </span>
           )}
         </div>
         <div>
-          <p className="text-[10px] font-extrabold tracking-[0.06em] text-faint">ZONA ASIGNADA</p>
+          <p className="text-[10px] font-extrabold tracking-[0.06em] text-muted">ZONA ASIGNADA</p>
           <p className="text-[16px] font-extrabold text-brand">{t?.zone ?? "—"}</p>
           <p className="text-[12px] text-muted">{t?.gate}</p>
           {r.firstUse && (
-            <p className="mt-2 text-[11.5px] font-bold text-amber-700">
+            <p className="mt-2 text-[11.5px] font-bold text-amber-800">
               Primer ingreso: {r.firstUse.time} hrs en {r.firstUse.gate}
             </p>
           )}

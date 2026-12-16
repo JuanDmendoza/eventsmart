@@ -1,19 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { afterLogin } from "@/lib/auth";
+import { LOCALE_COOKIE, defaultLocale, isLocale, localizePath } from "@/lib/i18n/config";
 import { createClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/lib/types";
 
 /**
  * Regreso de los enlaces de Supabase: acceso con Google, confirmación de correo y
  * recuperación de contraseña (next=/restablecer). Cambia el código por la sesión
- * y lleva al usuario a `next` o a su zona según el rol.
+ * y lleva al usuario a `next` o a su zona según el rol, en el idioma en que pidió el enlace
+ * (`lang`, que agregan las acciones de app/[lang]/(auth)/actions.ts).
  */
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
   const code = url.searchParams.get("code");
   const nextParam = url.searchParams.get("next") ?? "";
   const next = nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.startsWith("/\\") ? nextParam : null;
-  const to = (path: string) => NextResponse.redirect(new URL(path, url.origin));
+  const langParam = url.searchParams.get("lang");
+  const cookieLang = request.cookies.get(LOCALE_COOKIE)?.value;
+  const locale = isLocale(langParam) ? langParam : isLocale(cookieLang) ? cookieLang : defaultLocale;
+  const to = (path: string) => NextResponse.redirect(new URL(localizePath(locale, path), url.origin));
 
   // Enlace de correo vencido o ya usado (Supabase lo informa en la URL) vs. error del acceso con Google.
   const failed = next === "/restablecer" ? "/recuperar?error=link" : url.searchParams.has("error_code") ? "/login?error=link" : "/login?error=google";

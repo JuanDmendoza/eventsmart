@@ -26,7 +26,11 @@ export type StationProps = {
 };
 
 export function StaffLoading() {
-  return <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-[13px] text-muted">Cargando puesto de control…</div>;
+  return (
+    <div role="status" className="flex min-h-dvh items-center justify-center bg-slate-50 text-[13px] text-muted">
+      Cargando puesto de control…
+    </div>
+  );
 }
 
 /** Puerta guardada en este dispositivo, si sigue disponible. */
@@ -68,18 +72,18 @@ function StationView({ station, desktop, ...props }: StationProps & { station: S
 
 function NoStations({ operator }: { operator: Operator }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-50 px-6 text-center">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-slate-50 px-6 text-center">
       <Logo />
       <div className="max-w-sm rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8">
-        <p className="text-[15px] font-extrabold text-ink">No hay puertas habilitadas</p>
+        <h1 className="text-[15px] font-extrabold text-ink">No hay puertas habilitadas</h1>
         <p className="mt-1 text-[12.5px] text-muted">
           Ningún evento activo tiene puertas de acceso configuradas. Pide a un administrador que las registre para empezar a validar.
         </p>
-        <p className="mt-4 text-[11px] text-faint">Sesión: {operator.name}</p>
+        <p className="mt-4 text-[11px] text-muted">Sesión: {operator.name}</p>
       </div>
       <Link href="/" className="text-[12.5px] font-bold text-brand">
         ← Volver al inicio
       </Link>
-    </div>
+    </main>
   );
 }

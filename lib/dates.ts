@@ -10,11 +10,18 @@ export const TZ = "America/Bogota";
 
 export const MONTHS_LONG = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"] as const;
 
-/** "Ene", "Feb", … (mes 1–12). */
-export const monthShort = (m: number) => MONTHS_LONG[m - 1].slice(0, 3);
+const MONTHS_LONG_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 
-/** "Enero", "Febrero", … (mes 1–12). */
-export const monthLong = (m: number) => MONTHS_LONG[m - 1];
+/** Idioma de los nombres de mes (ver lib/i18n/config.ts). El panel de admin usa siempre "es". */
+export type DateLocale = "es" | "en";
+
+const monthsOf = (locale: DateLocale) => (locale === "en" ? MONTHS_LONG_EN : MONTHS_LONG);
+
+/** "Ene", "Feb", … o "Jan", "Feb", … (mes 1–12). */
+export const monthShort = (m: number, locale: DateLocale = "es") => monthsOf(locale)[m - 1].slice(0, 3);
+
+/** "Enero", "Febrero", … o "January", … (mes 1–12). */
+export const monthLong = (m: number, locale: DateLocale = "es") => monthsOf(locale)[m - 1];
 
 /** 7 → "07" */
 export const pad2 = (n: number) => String(n).padStart(2, "0");

@@ -3,17 +3,19 @@ import "server-only";
 import QRCode from "qrcode";
 import type { SupabaseClient as BaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/types/supabase";
+import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
 import { formatPrice } from "@/lib/passes";
 import { formatWhen } from "@/lib/services/events";
 import { ticketQrPayload } from "@/lib/ticketQr";
-import { appUrl, type OutgoingMail } from "./send";
-import { button, esc, heading, layout, paragraph, ticketBlock } from "./templates";
+import type { OutgoingMail } from "./send";
+import { button, esc, heading, layout, localeUrl, paragraph, ticketBlock } from "./templates";
 
 /** Cliente con los tipos del esquema: sirve el de la sesión del usuario o el de la clave secreta. */
 type SupabaseClient = BaseClient<Database>;
 
 /* =========================================================
-   Correos de boletos: confirmación, cancelación y recordatorio.
+   Correos de boletos: confirmación, cancelación y recordatorio,
+   en el idioma de la cuenta que los recibe (profiles.locale).
    Las funciones build* leen la base con el cliente que reciben
    (RLS decide qué puede ver) y devuelven los correos listos;
    quien las llama los envía con sendMail dentro de after(),
@@ -26,7 +28,7 @@ type MailTicketRow = {
   zone: string;
   holder_name: string;
   price: number | null;
-  owner: { email: string | null; full_name: string } | null;
+  owner: { email: string | null; full_name: string; locale: string } | null;
   event: {
     name: string;
     slug: string;
@@ -40,11 +42,16 @@ type MailTicketRow = {
 };
 
 const COLS =
-  "code, pass, zone, holder_name, price, owner:profiles!tickets_owner_id_fkey(email, full_name), event:events(name, slug, venue, city, starts_on, ends_on, start_time, end_time)";
+  "code, pass, zone, holder_name, price, owner:profiles!tickets_owner_id_fkey(email, full_name, locale), event:events(name, slug, venue, city, starts_on, ends_on, start_time, end_time)";
 
-const place = (e: NonNullable<MailTicketRow["event"]>) => (e.city ? `${e.venue}, ${e.city}` : e.venue);
+type MailEvent = NonNullable<MailTicketRow["event"]>;
+
+const place = (e: MailEvent) => (e.city ? `${e.venue}, ${e.city}` : e.venue);
 const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
-const when = (e: NonNullable<MailTicketRow["event"]>) => formatWhen(e.starts_on, e.ends_on, e.start_time, e.end_time);
+const when = (e: MailEvent, locale: Locale) => formatWhen(e.starts_on, e.ends_on, e.start_time, e.end_time, locale);
+const ownerLocale = (row: MailTicketRow): Locale => (row.owner && isLocale(row.owner.locale) ? row.owner.locale : "es");
+/** "Hola Ana" / "Hi Ana", con el nombre ya escapado. */
+const hello = (locale: Locale, name: string) => getDictionary(locale).mail.hello(esc(firstName(name)));
 
 async function loadTickets(supabase: SupabaseClient, codes: string[]) {
   if (codes.length === 0) return [];
@@ -91,48 +98,50 @@ export async function buildIssuedMails(
     groupByOwnerEvent(rows).map(async (group) => {
       const owner = group[0].owner!;
       const event = group[0].event!;
+      const locale = ownerLocale(group[0]);
+      const m = getDictionary(locale).mail;
       const n = group.length;
-      const subject = transferredFrom
-        ? `${transferredFrom} te transfirió un boleto para ${event.name}`
-        : n === 1
-          ? `Tu boleto para ${event.name}`
-          : `Tus ${n} boletos para ${event.name}`;
-      const dates = when(event);
+      const subject = m.issuedSubject(event.name, n, transferredFrom);
+      const dates = when(event, locale);
       const total = group.reduce((s, t) => s + (t.price ?? 0), 0);
       const hasPrice = group.some((t) => t.price !== null);
+      const ticketsUrl = localeUrl(locale, "/mis-boletos");
 
-      const body =
-        heading(transferredFrom ? "¡Recibiste un boleto!" : n === 1 ? "¡Tu boleto está listo!" : "¡Tus boletos están listos!") +
+      const html =
+        heading(m.issuedHeading(n, !!transferredFrom)) +
         paragraph(
           transferredFrom
-            ? `Hola ${esc(firstName(owner.full_name))}, <strong>${esc(transferredFrom)}</strong> te transfirió un boleto para <strong>${esc(event.name)}</strong>. Ya está en tu cuenta.`
-            : `Hola ${esc(firstName(owner.full_name))}, confirmamos tu reserva para <strong>${esc(event.name)}</strong>.`,
+            ? m.issuedTransferred(hello(locale, owner.full_name), esc(transferredFrom), esc(event.name))
+            : m.issuedConfirmed(hello(locale, owner.full_name), esc(event.name)),
         ) +
         paragraph(`📅 ${esc(dates)}<br>📍 ${esc(place(event))}`) +
         group
           .map((t) =>
-            ticketBlock({
-              code: t.code,
-              holder: t.holder_name,
-              pass: t.pass,
-              zone: t.zone,
-              price: t.price === null ? null : formatPrice(t.price),
-              qrCid: `qr-${t.code}@eventsmart`,
-            }),
+            ticketBlock(
+              {
+                code: t.code,
+                holder: t.holder_name,
+                pass: t.pass,
+                zone: t.zone,
+                price: t.price === null ? null : formatPrice(t.price, locale),
+                qrCid: `qr-${t.code}@eventsmart`,
+              },
+              locale,
+            ),
           )
           .join("") +
-        (hasPrice && total > 0 ? paragraph(`<strong>Total: ${esc(formatPrice(total))}</strong> · se paga en taquilla.`) : "") +
-        paragraph("Presenta el QR en la puerta. Cada boleto permite un solo ingreso: no lo compartas. Lleva tu documento de identidad.") +
-        button(appUrl("/mis-boletos"), "Ver mis boletos");
+        (hasPrice && total > 0 ? paragraph(m.total(esc(formatPrice(total, locale)))) : "") +
+        paragraph(esc(m.present)) +
+        button(ticketsUrl, m.seeTickets);
 
       const text = [
-        `${subject}`,
+        subject,
         `${event.name} · ${dates} · ${place(event)}`,
         ...group.map((t) => `- ${t.code} · ${t.holder_name} · ${t.pass} · ${t.zone}`),
-        `Tus QR están en ${appUrl("/mis-boletos")}`,
+        m.qrAt(ticketsUrl),
       ].join("\n");
 
-      return { to: owner.email!, subject, html: layout(subject, body), text, attachments: await qrAttachments(group) };
+      return { to: owner.email!, subject, html: layout(subject, html, locale), text, attachments: await qrAttachments(group) };
     }),
   );
 }
@@ -146,19 +155,17 @@ export async function prepareTransferSentMail(supabase: SupabaseClient, code: st
   if (!t) return null;
   const owner = t.owner!;
   const event = t.event!;
-  const subject = `Transferiste tu boleto · ${event.name}`;
-  const body =
-    heading("Boleto transferido") +
-    paragraph(
-      `Hola ${esc(firstName(owner.full_name))}, transferiste tu boleto <strong>${esc(t.code)}</strong> para <strong>${esc(event.name)}</strong> a <strong>${esc(toName)}</strong>.`,
-    ) +
-    paragraph("El QR anterior ya no permite el ingreso: la persona que lo recibió tiene uno nuevo en su cuenta.") +
-    paragraph("Si no reconoces esta transferencia, escríbenos desde Contacto indicando el código del boleto.") +
-    button(appUrl("/mis-boletos"), "Ver mis boletos");
-  const text = `${subject}
-Boleto ${t.code} transferido a ${toName}. El QR anterior ya no vale.
-Si no fuiste tú: ${appUrl("/contacto")}`;
-  return { to: owner.email!, subject, html: layout(subject, body), text };
+  const locale = ownerLocale(t);
+  const m = getDictionary(locale).mail;
+  const subject = m.transferSubject(event.name);
+  const html =
+    heading(m.transferHeading) +
+    paragraph(m.transferText(hello(locale, owner.full_name), esc(t.code), esc(event.name), esc(toName))) +
+    paragraph(esc(m.transferOldQr)) +
+    paragraph(esc(m.notYou)) +
+    button(localeUrl(locale, "/mis-boletos"), m.seeTickets);
+  const text = [subject, m.transferPlain(t.code, toName), m.notYouPlain(localeUrl(locale, "/contacto"))].join("\n");
+  return { to: owner.email!, subject, html: layout(subject, html, locale), text };
 }
 
 /** Aviso de boleto cancelado (por el cliente o por el admin). */
@@ -167,15 +174,21 @@ export async function buildCancelledMails(supabase: SupabaseClient, codes: strin
   return groupByOwnerEvent(rows).map((group) => {
     const owner = group[0].owner!;
     const event = group[0].event!;
-    const subject = `Boleto cancelado · ${event.name}`;
-    const body =
-      heading("Boleto cancelado") +
-      paragraph(`Hola ${esc(firstName(owner.full_name))}, este boleto para <strong>${esc(event.name)}</strong> quedó cancelado y ya no permite el ingreso:`) +
-      group.map((t) => ticketBlock({ code: t.code, holder: t.holder_name, pass: t.pass, zone: t.zone })).join("") +
-      paragraph("Si no reconoces esta cancelación, escríbenos desde Contacto indicando el código del boleto.") +
-      button(appUrl(`/eventos/${event.slug}`), "Ver el evento");
-    const text = `${subject}\n${group.map((t) => `- ${t.code} · ${t.holder_name}`).join("\n")}\nSi no fuiste tú, escríbenos: ${appUrl("/contacto")}`;
-    return { to: owner.email!, subject, html: layout(subject, body), text };
+    const locale = ownerLocale(group[0]);
+    const m = getDictionary(locale).mail;
+    const subject = m.cancelSubject(event.name);
+    const html =
+      heading(m.cancelHeading) +
+      paragraph(m.cancelText(hello(locale, owner.full_name), esc(event.name))) +
+      group.map((t) => ticketBlock({ code: t.code, holder: t.holder_name, pass: t.pass, zone: t.zone }, locale)).join("") +
+      paragraph(esc(m.cancelNotYou)) +
+      button(localeUrl(locale, `/eventos/${event.slug}`), m.seeEvent);
+    const text = [
+      subject,
+      ...group.map((t) => `- ${t.code} · ${t.holder_name}`),
+      m.cancelNotYouPlain(localeUrl(locale, "/contacto")),
+    ].join("\n");
+    return { to: owner.email!, subject, html: layout(subject, html, locale), text };
   });
 }
 
@@ -186,18 +199,28 @@ export async function buildReminderMails(supabase: SupabaseClient, codes: string
     groupByOwnerEvent(rows).map(async (group) => {
       const owner = group[0].owner!;
       const event = group[0].event!;
-      const subject = `Mañana es ${event.name}`;
-      const body =
-        heading("¡Mañana es el gran día!") +
-        paragraph(`Hola ${esc(firstName(owner.full_name))}, te recordamos que <strong>${esc(event.name)}</strong> empieza mañana.`) +
-        paragraph(`📅 ${esc(when(event))}<br>📍 ${esc(place(event))}`) +
+      const locale = ownerLocale(group[0]);
+      const m = getDictionary(locale).mail;
+      const subject = m.reminderSubject(event.name);
+      const ticketsUrl = localeUrl(locale, "/mis-boletos");
+      const html =
+        heading(m.reminderHeading) +
+        paragraph(m.reminderText(hello(locale, owner.full_name), esc(event.name))) +
+        paragraph(`📅 ${esc(when(event, locale))}<br>📍 ${esc(place(event))}`) +
         group
-          .map((t) => ticketBlock({ code: t.code, holder: t.holder_name, pass: t.pass, zone: t.zone, qrCid: `qr-${t.code}@eventsmart` }))
+          .map((t) => ticketBlock({ code: t.code, holder: t.holder_name, pass: t.pass, zone: t.zone, qrCid: `qr-${t.code}@eventsmart` }, locale))
           .join("") +
-        paragraph("Llega con tiempo, sube el brillo de la pantalla al mostrar el QR y lleva tu documento de identidad.") +
-        button(appUrl("/mis-boletos"), "Abrir mis boletos");
-      const text = `${subject}\n${group.map((t) => `- ${t.code} · ${t.holder_name} · ${t.zone}`).join("\n")}\n${appUrl("/mis-boletos")}`;
-      return { to: owner.email!, subject, html: layout(subject, body), text, attachments: await qrAttachments(group), codes: group.map((t) => t.code) };
+        paragraph(esc(m.reminderTips)) +
+        button(ticketsUrl, m.openTickets);
+      const text = [subject, ...group.map((t) => `- ${t.code} · ${t.holder_name} · ${t.zone}`), ticketsUrl].join("\n");
+      return {
+        to: owner.email!,
+        subject,
+        html: layout(subject, html, locale),
+        text,
+        attachments: await qrAttachments(group),
+        codes: group.map((t) => t.code),
+      };
     }),
   );
 }
