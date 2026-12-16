@@ -8,7 +8,7 @@ import QRCode from "qrcode";
 
 const MARGIN = 2; // zona de silencio (módulos)
 
-/** `payload`: contenido firmado del QR; `label`: código legible del boleto (para lectores de pantalla). */
+/** `payload`: contenido firmado del QR; `label`: descripción para lectores de pantalla ("Código QR del boleto TKT-…"). */
 export default function QrCode({ payload, label, className = "" }: { payload: string; label: string; className?: string }) {
   const { modules } = QRCode.create(payload, { errorCorrectionLevel: "H" });
   const n = modules.size;
@@ -24,11 +24,11 @@ export default function QrCode({ payload, label, className = "" }: { payload: st
 
   return (
     <div className={`relative ${className}`}>
-      <svg viewBox={`0 0 ${total} ${total}`} className="size-full text-ink" shapeRendering="crispEdges" role="img" aria-label={`Código QR del boleto ${label}`}>
+      <svg viewBox={`0 0 ${total} ${total}`} className="size-full text-ink" shapeRendering="crispEdges" role="img" aria-label={label}>
         <rect width={total} height={total} fill="white" />
         <path d={d} fill="currentColor" />
       </svg>
-      <span className="absolute left-1/2 top-1/2 flex size-[18%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md bg-brand text-white ring-2 ring-white">
+      <span aria-hidden="true" className="absolute left-1/2 top-1/2 flex size-[18%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md bg-brand text-white ring-2 ring-white">
         <svg viewBox="0 0 24 24" className="size-1/2" fill="none" stroke="currentColor" strokeWidth="2.2">
           <rect x="3" y="5" width="18" height="14" rx="2" />
           <path d="M8 10h8M8 14h5" />

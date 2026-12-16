@@ -219,14 +219,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "active": boolean,"created_at": string,"deactivated_at": string | null,"dni": string | null,"email": string | null,"full_name": string,"id": string,"role": Database["public"]['Enums']["user_role"]
+                    "active": boolean,"created_at": string,"deactivated_at": string | null,"dni": string | null,"email": string | null,"full_name": string,"id": string,"locale": string,"role": Database["public"]['Enums']["user_role"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"deactivated_at"?: string | null,"dni"?: string | null,"email"?: string | null,"full_name": string,"id": string,"role"?: Database["public"]['Enums']["user_role"]
+                    "active"?: boolean,"created_at"?: string,"deactivated_at"?: string | null,"dni"?: string | null,"email"?: string | null,"full_name": string,"id": string,"locale"?: string,"role"?: Database["public"]['Enums']["user_role"]
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"deactivated_at"?: string | null,"dni"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"role"?: Database["public"]['Enums']["user_role"]
+                    "active"?: boolean,"created_at"?: string,"deactivated_at"?: string | null,"dni"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"locale"?: string,"role"?: Database["public"]['Enums']["user_role"]
                   }
                   Relationships: [
                     

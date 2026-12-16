@@ -1,12 +1,16 @@
-import Link from "next/link";
+"use client";
+
+import { useT } from "@/components/i18n/I18nProvider";
+import Link from "@/components/i18n/Link";
 import type { NavSection } from "@/components/layout/Navbar";
+import type { Dictionary } from "@/lib/i18n";
 
 type Tab = NavSection | "perfil";
 
-const tabs: { id: Tab; label: string; href: string; icon: React.ReactNode }[] = [
+const tabs: { id: Tab; label: (t: Dictionary) => string; href: string; icon: React.ReactNode }[] = [
   {
     id: "explorar",
-    label: "Explorar",
+    label: (t) => t.tabs.explore,
     href: "/",
     icon: (
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
@@ -17,7 +21,7 @@ const tabs: { id: Tab; label: string; href: string; icon: React.ReactNode }[] = 
   },
   {
     id: "boletos",
-    label: "Mis Boletos",
+    label: (t) => t.tabs.myTickets,
     href: "/mis-boletos",
     icon: (
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
@@ -27,7 +31,7 @@ const tabs: { id: Tab; label: string; href: string; icon: React.ReactNode }[] = 
   },
   {
     id: "contacto",
-    label: "Contacto",
+    label: (t) => t.tabs.contact,
     href: "/contacto",
     icon: (
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
@@ -38,7 +42,7 @@ const tabs: { id: Tab; label: string; href: string; icon: React.ReactNode }[] = 
   },
   {
     id: "perfil",
-    label: "Perfil",
+    label: (t) => t.tabs.profile,
     href: "/perfil",
     icon: (
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
@@ -51,26 +55,32 @@ const tabs: { id: Tab; label: string; href: string; icon: React.ReactNode }[] = 
 
 /** Barra de pestañas inferior, solo en teléfono. */
 export default function MobileTabBar({ active, badge }: { active: Tab; badge?: number }) {
+  const t = useT();
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-150 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
+    <nav
+      aria-label={t.tabs.label}
+      className="fixed inset-x-0 bottom-0 z-150 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+    >
       <ul className="grid grid-cols-4">
-        {tabs.map((t) => {
-          const isActive = t.id === active;
+        {tabs.map((tab) => {
+          const isActive = tab.id === active;
           return (
-            <li key={t.id}>
+            <li key={tab.id}>
               <Link
-                href={t.href}
-                className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold ${isActive ? "text-brand" : "text-faint"}`}
+                href={tab.href}
+                aria-current={isActive ? "page" : undefined}
+                className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold ${isActive ? "text-brand" : "text-muted"}`}
               >
-                <span className="relative">
-                  {t.icon}
+                <span className="relative" aria-hidden="true">
+                  {tab.icon}
                   {isActive && !!badge && (
                     <span className="absolute -right-2 -top-1.5 flex size-3.5 items-center justify-center rounded-full bg-brand text-[8px] font-bold text-white ring-2 ring-white">
                       {badge}
                     </span>
                   )}
                 </span>
-                {t.label}
+                {tab.label(t)}
+                {isActive && !!badge && <span className="sr-only"> ({t.nav.activeTickets(badge)})</span>}
               </Link>
             </li>
           );

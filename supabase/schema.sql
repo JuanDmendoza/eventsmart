@@ -94,6 +94,11 @@ alter table public.profiles add column if not exists email text;
 -- persona (borrar dejaría owner_id / staff_id en null y el historial "vacío").
 alter table public.profiles add column if not exists active boolean not null default true;
 alter table public.profiles add column if not exists deactivated_at timestamptz;
+-- Idioma de los correos de la cuenta (confirmaciones, recordatorios, avisos). Se toma del idioma
+-- en que se registró y se cambia desde Mi perfil. Las páginas usan el idioma de la URL, no este.
+alter table public.profiles add column if not exists locale text not null default 'es';
+alter table public.profiles drop constraint if exists profiles_locale_check;
+alter table public.profiles add constraint profiles_locale_check check (locale in ('es', 'en'));
 update public.profiles p set email = u.email from auth.users u where u.id = p.id and p.email is distinct from u.email;
 
 -- Un usuario con boletos o lecturas en puerta no se puede borrar (se desactiva; ver profiles.active).
@@ -144,8 +149,14 @@ grant select on public.profile_stats to authenticated;
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  insert into public.profiles (id, full_name, email)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)), new.email)
+  -- locale: idioma en que se registró (lo envía signUp); cualquier otro valor cae al español.
+  insert into public.profiles (id, full_name, email, locale)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
+    new.email,
+    case when new.raw_user_meta_data ->> 'locale' = 'en' then 'en' else 'es' end
+  )
   on conflict (id) do nothing;
   return new;
 end $$;

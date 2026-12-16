@@ -1,10 +1,11 @@
 import "server-only";
 
 import { after } from "next/server";
+import { getDictionary, isLocale, type Locale } from "@/lib/i18n";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatWhen } from "@/lib/services/events";
-import { appUrl, mailEnabled, sendMail } from "./send";
-import { button, esc, heading, layout, paragraph } from "./templates";
+import { mailEnabled, sendMail } from "./send";
+import { button, esc, heading, layout, localeUrl, paragraph } from "./templates";
 
 /* =========================================================
    Lista de espera (public.waitlist): cuando se libera un lugar
@@ -20,7 +21,7 @@ import { button, esc, heading, layout, paragraph } from "./templates";
 const PER_SEAT = 3;
 const MAX_PER_RUN = 30;
 
-type Row = { user_id: string; profile: { email: string | null; full_name: string; active: boolean } | null };
+type Row = { user_id: string; profile: { email: string | null; full_name: string; active: boolean; locale: string } | null };
 
 /** Avisa a los siguientes de la lista de espera. No lanza: un fallo solo queda en el log. */
 async function notifyWaitlist(eventId: string, freed: number) {
@@ -40,7 +41,7 @@ async function notifyWaitlist(eventId: string, freed: number) {
 
   const { data, error } = await supabase
     .from("waitlist")
-    .select("user_id, profile:profiles(email, full_name, active)")
+    .select("user_id, profile:profiles(email, full_name, active, locale)")
     .eq("event_id", eventId)
     .is("notified_at", null)
     .order("created_at")
@@ -50,22 +51,24 @@ async function notifyWaitlist(eventId: string, freed: number) {
     return;
   }
 
-  const when = formatWhen(event.starts_on, event.ends_on, event.start_time, event.end_time);
   const place = event.city ? `${event.venue}, ${event.city}` : event.venue;
-  const url = appUrl(`/eventos/${event.slug}`);
 
   for (const row of (data ?? []) satisfies Row[]) {
     const p = row.profile;
     if (!p?.email || !p.active) continue;
-    const subject = `Se liberó un lugar para ${event.name}`;
+    const locale: Locale = isLocale(p.locale) ? p.locale : "es";
+    const m = getDictionary(locale).mail;
+    const when = formatWhen(event.starts_on, event.ends_on, event.start_time, event.end_time, locale);
+    const url = localeUrl(locale, `/eventos/${event.slug}`);
+    const subject = m.waitlistSubject(event.name);
     const body =
-      heading("¡Se liberó un lugar!") +
-      paragraph(`Hola ${esc(p.full_name.split(/\s+/)[0] ?? p.full_name)}, alguien canceló su boleto para <strong>${esc(event.name)}</strong>.`) +
+      heading(m.waitlistHeading) +
+      paragraph(m.waitlistText(m.hello(esc(p.full_name.split(/\s+/)[0] ?? p.full_name)), esc(event.name))) +
       paragraph(`📅 ${esc(when)}<br>📍 ${esc(place)}`) +
-      paragraph("Avisamos a varias personas de la lista de espera a la vez: el lugar es de quien reserve primero.") +
-      button(url, "Reservar ahora");
-    const text = `${subject}\n${event.name} · ${when} · ${place}\nEl lugar es de quien reserve primero: ${url}`;
-    if (!(await sendMail({ to: p.email, subject, html: layout(subject, body), text }))) continue;
+      paragraph(esc(m.waitlistRace)) +
+      button(url, m.reserveNow);
+    const text = `${subject}\n${event.name} · ${when} · ${place}\n${m.waitlistPlain(url)}`;
+    if (!(await sendMail({ to: p.email, subject, html: layout(subject, body, locale), text }))) continue;
     const { error: markError } = await supabase
       .from("waitlist")
       .update({ notified_at: new Date().toISOString() })

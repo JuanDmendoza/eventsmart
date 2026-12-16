@@ -3,13 +3,15 @@ import "server-only";
 import QRCode from "qrcode";
 import { addDays } from "@/lib/dates";
 import { BRAND, INK, MUTED, newPdf, pdfResponse } from "@/lib/exports/files";
+import { getDictionary, type Locale } from "@/lib/i18n";
 import type { TicketFile } from "@/lib/services/tickets";
 
 /* Archivos de un boleto: PDF imprimible con su QR y evento de calendario (.ics). */
 
-export function ticketPdf(t: TicketFile) {
+export function ticketPdf(t: TicketFile, locale: Locale = "es") {
+  const f = getDictionary(locale).files;
   const place = t.event.city ? `${t.event.venue}, ${t.event.city}` : t.event.venue;
-  const { doc, y: top } = newPdf(t.event.name, `${place} · ${t.event.dates}`);
+  const { doc, y: top } = newPdf(t.event.name, `${place} · ${t.event.dates}`, "portrait", f);
   const w = doc.internal.pageSize.getWidth();
   let y = top + 10;
 
@@ -19,13 +21,13 @@ export function ticketPdf(t: TicketFile) {
 
   // Datos (izquierda)
   const fields: [string, string][] = [
-    ["TITULAR", t.holder],
-    ["DOCUMENTO", t.doc],
-    ["PASE", t.pass],
-    ["ZONA", t.zone],
-    ["PUERTA", t.gate ?? "Por asignar"],
-    ["CÓDIGO DE BOLETO", t.code],
-    ["EDAD", t.adult ? "Mayor de edad (+18)" : "Menor de edad"],
+    [f.holder, t.holder],
+    [f.document, t.doc],
+    [f.pass, t.pass],
+    [f.zone, t.zone],
+    [f.gate, t.gate ?? f.gatePending],
+    [f.code, t.code],
+    [f.age, t.adult ? f.adult : f.minor],
   ];
   let fy = y + 34;
   for (const [label, value] of fields) {
@@ -56,12 +58,12 @@ export function ticketPdf(t: TicketFile) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(...BRAND);
-  doc.text("Presenta este código en la puerta", qx + size / 2, qy + size + 24, { align: "center" });
+  doc.text(f.present, qx + size / 2, qy + size + 24, { align: "center" });
 
   if (t.status !== "Confirmado") {
     doc.setFontSize(11);
     doc.setTextColor(225, 29, 72);
-    doc.text(t.status === "Cancelado" ? "BOLETO CANCELADO: NO VÁLIDO PARA INGRESAR" : "ESTE BOLETO YA FUE USADO PARA INGRESAR", qx + size / 2, qy + size + 44, { align: "center" });
+    doc.text(t.status === "Cancelado" ? f.cancelled : f.used, qx + size / 2, qy + size + 44, { align: "center" });
   }
 
   y += 360;
@@ -69,15 +71,12 @@ export function ticketPdf(t: TicketFile) {
   doc.setFontSize(8.5);
   doc.setTextColor(...MUTED);
   doc.text(
-    doc.splitTextToSize(
-      "Boleto personal e intransferible. El QR se valida una sola vez: si se copia o comparte, solo entrará la primera persona que lo presente. Lleva tu documento de identidad.",
-      w - 80,
-    ),
+    doc.splitTextToSize(f.disclaimer, w - 80),
     40,
     y,
   );
 
-  return pdfResponse(doc, `boleto-${t.code}.pdf`);
+  return pdfResponse(doc, f.pdfName(t.code), f);
 }
 
 /** Texto de iCalendar: escapa comas, punto y coma, barras y saltos de línea. */
@@ -109,13 +108,14 @@ function icsRange(e: TicketFile["event"]): string[] {
   return [`DTSTART:${icsUtc(start)}`, `DTEND:${icsUtc(end)}`];
 }
 
-export function calendarFile(t: TicketFile) {
+export function calendarFile(t: TicketFile, locale: Locale = "es") {
+  const f = getDictionary(locale).files;
   const place = t.event.city ? `${t.event.venue}, ${t.event.city}` : t.event.venue;
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//EventSmart//Boletos//ES",
+    `PRODID:-//EventSmart//Boletos//${locale.toUpperCase()}`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
@@ -124,11 +124,11 @@ export function calendarFile(t: TicketFile) {
     ...icsRange(t.event),
     `SUMMARY:${ics(t.event.name)}`,
     `LOCATION:${ics(place)}`,
-    `DESCRIPTION:${ics(`Boleto ${t.code} · ${t.pass} · ${t.zone}${t.gate ? ` · ${t.gate}` : ""}. Lleva tu QR desde Mis Boletos.`)}`,
+    `DESCRIPTION:${ics(f.icsDescription(t.code, `${t.pass} · ${t.zone}${t.gate ? ` · ${t.gate}` : ""}`))}`,
     "BEGIN:VALARM",
     "TRIGGER:-P1D",
     "ACTION:DISPLAY",
-    `DESCRIPTION:${ics(`Mañana: ${t.event.name}`)}`,
+    `DESCRIPTION:${ics(f.icsAlarm(t.event.name))}`,
     "END:VALARM",
     "END:VEVENT",
     "END:VCALENDAR",
