@@ -6,7 +6,20 @@ import type { Ticket } from "@/lib/types";
 import { validateImage } from "@/lib/storage";
 import { feedback, type Incident, type NewIncident, type Status, type useValidator, type Validation } from "../_lib/useValidator";
 import Scanner from "./Scanner";
-import { ConnectionPill, Logo, OfflineBanner, PassBadge, ClosedBanner, PausedBanner, StationSelect, StatusTag, formatDoc, statusMeta } from "./shared";
+import {
+  ClosedBanner,
+  ConnectionPill,
+  formatDoc,
+  Logo,
+  OfflineBanner,
+  PassBadge,
+  PausedBanner,
+  ResultAnnouncer,
+  resultTitle,
+  StationSelect,
+  StatusTag,
+  statusMeta,
+} from "./shared";
 import type { Operator, StationProps } from "./StaffApp";
 
 /* =========================================================
@@ -35,13 +48,15 @@ export default function StaffMobile({ v, operator, stations, onStationChange }: 
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
         <div className="flex items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2.5">
+            <h1 className="sr-only">Control de puerta · {v.station.gateName}</h1>
             <Logo small />
             <span className="rounded border border-brand-border bg-brand-surface px-1.5 py-0.5 text-[8.5px] font-extrabold tracking-[0.06em] text-brand">STAFF</span>
           </div>
           <div className="flex items-center gap-3">
             <ConnectionPill online={v.offline.online} />
             <span className="flex size-7 items-center justify-center rounded-full bg-brand text-[10px] font-extrabold text-white" title={operator.name}>
-              {operator.initials}
+              <span aria-hidden="true">{operator.initials}</span>
+              <span className="sr-only">Sesión: {operator.name}</span>
             </span>
           </div>
         </div>
@@ -103,6 +118,8 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
 
   return (
     <div className="space-y-4">
+      <h2 className="sr-only">Escanear QR</h2>
+      <ResultAnnouncer r={result} />
       <Scanner
         onDetect={onDetect}
         paused={!!result || busy}
@@ -122,29 +139,33 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
             {result.status === "valid" && (
               <span key={result.id} className="absolute inset-y-0 left-0 animate-grow bg-white/15" />
             )}
-            <span className="relative">Siguiente escaneo →</span>
+            <span className="relative">
+              Siguiente escaneo <span aria-hidden="true">→</span>
+            </span>
           </button>
           {result.status !== "valid" && (
             <button
               type="button"
               onClick={() => onReport(result)}
-              className="w-full cursor-pointer rounded-xl border border-rose-200 bg-white py-3 text-[13px] font-bold text-rose-600 active:bg-rose-50"
+              className="w-full cursor-pointer rounded-xl border border-rose-200 bg-white py-3 text-[13px] font-bold text-rose-700 active:bg-rose-50"
             >
-              ⚠ Reportar incidencia
+              <span aria-hidden="true">⚠ </span>Reportar incidencia
             </button>
           )}
         </>
       ) : (
-        <p className="text-center text-[12px] text-muted">
+        <p role="status" className="text-center text-[12px] text-muted">
           {busy ? "Validando boleto…" : "Apunta la cámara al QR del boleto. La lectura es automática."}
         </p>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-3.5">
+      <section aria-labelledby="ultimos-registros" className="rounded-2xl border border-slate-200 bg-white p-3.5">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[12.5px] font-extrabold text-ink">Últimos registros</span>
+          <h3 id="ultimos-registros" className="text-[12.5px] font-extrabold text-ink">
+            Últimos registros
+          </h3>
           <button type="button" onClick={onHistory} className="cursor-pointer text-[11.5px] font-bold text-brand">
-            Ver historial →
+            Ver historial <span aria-hidden="true">→</span>
           </button>
         </div>
         <ul className="divide-y divide-slate-100">
@@ -154,14 +175,14 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
                 <Avatar status={h.status} name={h.ticket?.holder} />
                 <span className="min-w-0">
                   <span className="block truncate text-[12.5px] font-bold text-ink">{h.ticket?.holder ?? "Código no registrado"}</span>
-                  <span className="block truncate text-[10.5px] text-faint">
+                  <span className="block truncate text-[10.5px] text-muted">
                     {h.ticket?.code ?? h.input} • {h.ticket?.pass ?? "Desconocido"}
                   </span>
                 </span>
               </span>
               <span className="text-right">
                 <span className={`block text-[10.5px] font-bold ${statusMeta[h.status].text}`}>{statusMeta[h.status].short}</span>
-                <span className="block font-mono text-[10px] text-faint">{h.time}</span>
+                <span className="block font-mono text-[10px] text-muted">{h.time}</span>
               </span>
             </li>
           ))}
@@ -173,9 +194,9 @@ function ScanTab({ v, onReport, onManual, onHistory }: { v: V; onReport: (r: Val
 }
 
 function Avatar({ status, name }: { status: Status; name?: string }) {
-  const tone = status === "valid" ? "bg-emerald-50 text-emerald-600" : status === "used" ? "bg-amber-50 text-amber-600" : "bg-rose-50 text-rose-600";
+  const tone = status === "valid" ? "bg-emerald-50 text-emerald-700" : status === "used" ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700";
   return (
-    <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[10.5px] font-extrabold ${tone}`}>
+    <span aria-hidden="true" className={`flex size-8 shrink-0 items-center justify-center rounded-full text-[10.5px] font-extrabold ${tone}`}>
       {name ? initialsOf(name) : "?"}
     </span>
   );
@@ -185,15 +206,15 @@ export function ResultCard({ r }: { r: Validation }) {
   const m = statusMeta[r.status];
   const t = r.ticket;
   return (
-    <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-live="assertive">
+    <article aria-labelledby={`resultado-${r.id}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className={`flex items-center justify-between px-4 py-3 text-white ${m.bg}`}>
         <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-full bg-white/25 text-xl font-black">{m.icon}</span>
+          <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-full bg-white/25 text-xl font-black">{m.icon}</span>
           <div>
-            <p className="text-[17px] font-extrabold leading-tight">
-              {r.reason === "error" ? "SIN CONEXIÓN" : r.reason === "paused" ? "VALIDACIÓN PAUSADA" : r.reason === "closed" ? "FUERA DE FECHA" : r.reason === "cancelled" ? "BOLETO CANCELADO" : r.reason === "forged" ? "QR NO AUTÉNTICO" : m.title}
-            </p>
-            <p className="text-[11.5px] font-semibold text-white/85">
+            <h3 id={`resultado-${r.id}`} className="text-[17px] font-extrabold leading-tight">
+              {resultTitle(r)}
+            </h3>
+            <p className="text-[11.5px] font-semibold text-white/90">
               {t ? `${t.pass} • ${t.code}` : m.sub}
               {r.offline && " • sin conexión, pendiente de enviar"}
             </p>
@@ -201,23 +222,23 @@ export function ResultCard({ r }: { r: Validation }) {
         </div>
         <div className="text-right">
           <p className="font-mono text-[13px] font-bold">{r.time}</p>
-          {r.ms !== undefined && <p className="text-[9.5px] text-white/80">{r.ms} ms</p>}
+          {r.ms !== undefined && <p className="text-[9.5px] text-white/90">{r.ms} ms</p>}
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 p-4">
         <div>
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">ASISTENTE</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">ASISTENTE</p>
           <p className="text-[14px] font-extrabold text-ink">{t?.holder ?? "No registrado"}</p>
           <p className="font-mono text-[10.5px] text-muted">{t ? `DOC ${t.doc}` : r.input.slice(0, 28)}</p>
         </div>
         <div>
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">PUERTA ASIGNADA</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">PUERTA ASIGNADA</p>
           <p className="text-[13px] font-extrabold text-brand">{t?.zone ?? "—"}</p>
           <p className="text-[10.5px] text-muted">{t?.gate ?? ""}</p>
         </div>
         {t && !t.adult && r.status === "valid" && (
-          <p className="col-span-2 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] font-bold text-amber-700">⚠ Menor de edad: verificar acompañante y no entregar pulsera de bar.</p>
+          <p className="col-span-2 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] font-bold text-amber-800"><span aria-hidden="true">⚠ </span>Menor de edad: verificar acompañante y no entregar pulsera de bar.</p>
         )}
         <p className={`col-span-2 rounded-lg border px-3 py-2 text-[11.5px] font-semibold ${m.soft}`}>{m.instruction(r)}</p>
       </div>
@@ -281,18 +302,22 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
 
   return (
     <div className="space-y-3">
+      <ResultAnnouncer r={result} />
       <div>
         <h2 className="text-[17px] font-extrabold text-ink">Ingreso Manual por ID</h2>
         <p className="text-[11.5px] text-muted">Usa el documento (RUT / cédula / DNI) si el QR no se puede leer.</p>
       </div>
 
+      {/* Lo que se va tecleando se lee en voz (región viva educada: no interrumpe). */}
       <div className={`rounded-2xl border-2 bg-white px-4 py-3 ${valid ? "border-brand" : "border-slate-200"}`}>
         <div className="flex items-center justify-between text-[9.5px] font-extrabold tracking-[0.06em]">
-          <span className="text-faint">DOCUMENTO INGRESADO</span>
-          {doc && <span className={valid ? "text-emerald-600" : "text-amber-600"}>{valid ? "✓ Formato válido" : "Formato incompleto"}</span>}
+          <span id="doc-ingresado" className="text-muted">
+            DOCUMENTO INGRESADO
+          </span>
+          {doc && <span className={valid ? "text-emerald-700" : "text-amber-700"}>{valid ? "✓ Formato válido" : "Formato incompleto"}</span>}
         </div>
-        <p className="mt-1 min-h-9 font-mono text-[28px] font-bold tracking-tight text-ink">
-          {formatted || <span className="text-slate-300">00.000.000-0</span>}
+        <p aria-labelledby="doc-ingresado" aria-live="polite" className="mt-1 min-h-9 font-mono text-[28px] font-bold tracking-tight text-ink">
+          {formatted || <span aria-hidden="true" className="text-slate-400">00.000.000-0</span>}
         </p>
       </div>
 
@@ -304,8 +329,8 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
               Nuevo ingreso
             </button>
             {result.status !== "valid" ? (
-              <button type="button" onClick={() => onReport(result)} className="cursor-pointer rounded-xl border border-rose-200 bg-white py-3 text-[13px] font-bold text-rose-600">
-                ⚠ Reportar
+              <button type="button" onClick={() => onReport(result)} className="cursor-pointer rounded-xl border border-rose-200 bg-white py-3 text-[13px] font-bold text-rose-700">
+                <span aria-hidden="true">⚠ </span>Reportar
               </button>
             ) : (
               <span />
@@ -316,7 +341,9 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
         ticket ? (
           <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-full bg-brand-surface text-[12px] font-extrabold text-brand">{initialsOf(ticket.holder)}</span>
+              <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-full bg-brand-surface text-[12px] font-extrabold text-brand">
+                {initialsOf(ticket.holder)}
+              </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[14.5px] font-extrabold text-ink">{ticket.holder}</p>
                 <p className="font-mono text-[10.5px] text-muted">DOC {ticket.doc} • Titular</p>
@@ -325,12 +352,12 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
             </div>
             <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-[11.5px]">
               <div>
-                <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">SECTOR / ZONA</p>
+                <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">SECTOR / ZONA</p>
                 <p className="font-bold text-ink">{ticket.zone}</p>
-                <p className="text-faint">{ticket.code}</p>
+                <p className="text-muted">{ticket.code}</p>
               </div>
               <div>
-                <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">PUERTA ASIGNADA</p>
+                <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">PUERTA ASIGNADA</p>
                 <p className="font-bold text-brand">{ticket.gate}</p>
               </div>
             </div>
@@ -344,20 +371,22 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
             </button>
           </article>
         ) : (
-          <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12.5px] font-semibold text-rose-700">
-            ✕ No hay boletos de este evento asociados al documento {formatted}. Verifica el número o reporta la incidencia.
+          <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12.5px] font-semibold text-rose-700">
+            <span aria-hidden="true">✕ </span>No hay boletos de este evento asociados al documento {formatted}. Verifica el número o reporta la incidencia.
           </p>
         )
       ) : error ? (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] font-semibold text-amber-700">
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] font-semibold text-amber-800">
           Sin conexión con el servidor. Reintenta la búsqueda en unos segundos.
         </p>
       ) : null}
 
       {!result && (
         <>
-          <p className="pt-1 text-[10px] font-extrabold tracking-[0.06em] text-faint">TECLADO NUMÉRICO DE VALIDACIÓN</p>
-          <div className="grid grid-cols-3 gap-2">
+          <p id="teclado" className="pt-1 text-[10px] font-extrabold tracking-[0.06em] text-muted">
+            TECLADO NUMÉRICO DE VALIDACIÓN
+          </p>
+          <div role="group" aria-labelledby="teclado" className="grid grid-cols-3 gap-2 touch-manipulation">
             {KEYS.map((k) => (
               <button
                 key={k}
@@ -366,7 +395,7 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
                 aria-label={k === "⌫" ? "Borrar" : k}
                 className={`h-14 cursor-pointer select-none rounded-xl border text-[20px] font-bold transition-colors active:scale-[0.97] ${
                   k === "⌫"
-                    ? "border-rose-100 bg-rose-50 text-rose-500 active:bg-rose-100"
+                    ? "border-rose-100 bg-rose-50 text-rose-700 active:bg-rose-100"
                     : k === "K"
                       ? "border-brand-border bg-brand-surface text-brand active:bg-blue-100"
                       : "border-slate-200 bg-white text-ink active:bg-slate-100"
@@ -386,7 +415,13 @@ function ManualTab({ v, onReport }: { v: V; onReport: (r: Validation) => void })
               onClick={search}
               className="cursor-pointer rounded-xl bg-brand py-3.5 text-[13px] font-bold text-white active:bg-brand-dark disabled:cursor-not-allowed disabled:bg-slate-300"
             >
-              {busy ? "Buscando…" : "🔍 Buscar en Base"}
+              {busy ? (
+                "Buscando…"
+              ) : (
+                <>
+                  <span aria-hidden="true">🔍 </span>Buscar en Base
+                </>
+              )}
             </button>
           </div>
         </>
@@ -419,32 +454,34 @@ function HistoryTab({ v }: { v: V }) {
     <div className="space-y-3">
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-[10px] font-extrabold tracking-[0.06em] text-faint">
+          <p className="text-[10px] font-extrabold tracking-[0.06em] text-muted">
             {v.station.gateName.toUpperCase()}
             {v.station.terminal && ` • TERMINAL ${v.station.terminal}`}
           </p>
           <h2 className="text-[17px] font-extrabold text-ink">Historial de Escaneos</h2>
         </div>
         <div className="text-right">
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">LECTURAS</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">LECTURAS</p>
           <p className="text-[20px] font-extrabold text-ink">{v.stats.total}</p>
         </div>
       </div>
 
       <input
         type="search"
+        aria-label="Buscar en el historial"
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="Buscar nombre, código o documento..."
-        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-[13px] outline-none placeholder:text-faint focus:border-brand"
+        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-[13px] outline-none placeholder:text-muted focus:border-brand"
       />
 
-      <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
+      <div role="group" aria-label="Filtrar por resultado" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setFilter(t.id)}
+            aria-pressed={filter === t.id}
             className={`shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-[11.5px] font-bold ${
               filter === t.id ? "border-brand bg-brand text-white" : "border-slate-200 bg-white text-muted"
             }`}
@@ -454,6 +491,9 @@ function HistoryTab({ v }: { v: V }) {
         ))}
       </div>
 
+      <p role="status" className="sr-only">
+        {rows.length} {rows.length === 1 ? "registro" : "registros"}
+      </p>
       <ul className="space-y-2">
         {rows.map((h) => (
           <li
@@ -463,7 +503,7 @@ function HistoryTab({ v }: { v: V }) {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-extrabold text-ink">{h.ticket?.holder ?? "Código no registrado"}</p>
-                <p className="font-mono text-[10.5px] text-faint">
+                <p className="font-mono text-[10.5px] text-muted">
                   {h.ticket?.code ?? h.input} {h.method === "manual" && "• Manual"}
                 </p>
               </div>
@@ -474,7 +514,7 @@ function HistoryTab({ v }: { v: V }) {
               <StatusTag status={h.status} firstGate={h.firstUse?.gate} />
             </div>
             {h.status === "used" && h.firstUse && (
-              <p className="mt-1.5 text-[10.5px] font-semibold text-amber-700">
+              <p className="mt-1.5 text-[10.5px] font-semibold text-amber-800">
                 Re-ingreso: primer uso {h.firstUse.time} hrs en {h.firstUse.gate}
               </p>
             )}
@@ -533,7 +573,7 @@ function IncidentTab({
     urgency !== u
       ? "border-slate-200 bg-white text-muted"
       : u === "Crítica" || u === "Alta"
-        ? "border-rose-500 bg-rose-500 text-white"
+        ? "border-rose-600 bg-rose-600 text-white"
         : u === "Media"
           ? "border-amber-400 bg-amber-400 text-ink"
           : "border-brand bg-brand text-white";
@@ -561,29 +601,29 @@ function IncidentTab({
     >
       <div className="flex items-center justify-between">
         <h2 className="text-[17px] font-extrabold text-ink">Reportar Incidencia</h2>
-        <span className={`rounded px-2 py-0.5 text-[9.5px] font-extrabold ${urgency === "Crítica" || urgency === "Alta" ? "bg-rose-100 text-rose-600" : "bg-amber-100 text-amber-700"}`}>
+        <span className={`rounded px-2 py-0.5 text-[9.5px] font-extrabold ${urgency === "Crítica" || urgency === "Alta" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>
           PRIORIDAD {urgency.toUpperCase()}
         </span>
       </div>
 
       {sent && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12.5px] font-bold text-emerald-700">
-          ✓ Incidencia registrada y enviada al panel de administración.
+        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12.5px] font-bold text-emerald-800">
+          <span aria-hidden="true">✓ </span>Incidencia registrada y enviada al panel de administración.
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12.5px] font-bold text-rose-600">
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12.5px] font-bold text-rose-700">
           {error}
         </p>
       )}
 
       <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-3 text-[11.5px]">
         <div>
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">PUERTA</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">PUERTA</p>
           <p className="font-bold text-ink">{gateName}</p>
         </div>
         <div>
-          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-faint">OPERADOR</p>
+          <p className="text-[9.5px] font-extrabold tracking-[0.06em] text-muted">OPERADOR</p>
           <p className="font-bold text-ink">
             {operator.name} ({operator.initials})
           </p>
@@ -603,16 +643,16 @@ function IncidentTab({
         </select>
       </label>
 
-      <div>
-        <span className="mb-1.5 block text-[12px] font-bold text-ink">Nivel de Urgencia</span>
+      <fieldset>
+        <legend className="mb-1.5 block text-[12px] font-bold text-ink">Nivel de Urgencia</legend>
         <div className="grid grid-cols-4 gap-1.5">
           {URGENCIES.map((u) => (
-            <button key={u} type="button" onClick={() => setUrgency(u)} className={`cursor-pointer rounded-lg border py-2.5 text-[12px] font-bold ${urgencyStyle(u)}`}>
+            <button key={u} type="button" aria-pressed={urgency === u} onClick={() => setUrgency(u)} className={`cursor-pointer rounded-lg border py-2.5 text-[12px] font-bold ${urgencyStyle(u)}`}>
               {u}
             </button>
           ))}
         </div>
-      </div>
+      </fieldset>
 
       <label className="block">
         <span className="mb-1.5 block text-[12px] font-bold text-ink">Notas Breves de Incidencia</span>
@@ -621,18 +661,19 @@ function IncidentTab({
           onChange={(e) => setNotes(e.target.value)}
           rows={3}
           placeholder="Describe lo ocurrido: comportamiento, código leído, documento presentado..."
-          className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[13px] outline-none placeholder:text-faint focus:border-brand"
+          className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[13px] outline-none placeholder:text-muted focus:border-brand"
         />
       </label>
 
-      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white py-3 text-[12.5px] font-bold text-muted active:bg-slate-50">
-        📷 {files.length ? `${files.length} foto(s) adjunta(s)` : `Tomar o subir evidencia (máx. ${MAX_PHOTOS})`}
+      {/* sr-only en vez de hidden: el campo sigue siendo alcanzable con teclado y lector de pantalla. */}
+      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white py-3 text-[12.5px] font-bold text-muted active:bg-slate-50 has-focus-visible:outline-2 has-focus-visible:outline-brand">
+        <span aria-hidden="true">📷</span> {files.length ? `${files.length} foto(s) adjunta(s)` : `Tomar o subir evidencia (máx. ${MAX_PHOTOS})`}
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp,image/avif"
           capture="environment"
           multiple
-          className="hidden"
+          className="sr-only"
           onChange={(e) => {
             pickFiles(e.target.files);
             e.target.value = "";
@@ -643,22 +684,31 @@ function IncidentTab({
       <button
         type="submit"
         disabled={sending}
-        className="w-full cursor-pointer rounded-xl bg-rose-500 py-4 text-[14px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(244,63,94,0.5)] active:bg-rose-600 disabled:cursor-wait disabled:opacity-70"
+        aria-busy={sending}
+        className="w-full cursor-pointer rounded-xl bg-rose-600 py-4 text-[14px] font-bold text-white shadow-[0_6px_16px_-4px_rgba(244,63,94,0.5)] active:bg-rose-700 disabled:cursor-wait disabled:opacity-70"
       >
-        {sending ? (files.length ? "Subiendo fotos…" : "Enviando…") : "⚠ Emitir Alerta a Seguridad"}
+        {sending ? (
+          files.length ? "Subiendo fotos…" : "Enviando…"
+        ) : (
+          <>
+            <span aria-hidden="true">⚠ </span>Emitir Alerta a Seguridad
+          </>
+        )}
       </button>
       <button type="button" onClick={onCancel} className="w-full cursor-pointer py-2 text-[12.5px] font-bold text-brand">
-        ← Cancelar y volver al escáner
+        <span aria-hidden="true">← </span>Cancelar y volver al escáner
       </button>
 
       {incidents.length > 0 && (
-        <section className="space-y-2 pt-2">
-          <p className="text-[10px] font-extrabold tracking-[0.06em] text-faint">ENVIADAS EN ESTE TURNO</p>
+        <section aria-labelledby="enviadas" className="space-y-2 pt-2">
+          <h3 id="enviadas" className="text-[10px] font-extrabold tracking-[0.06em] text-muted">
+            ENVIADAS EN ESTE TURNO
+          </h3>
           {incidents.map((i) => (
             <div key={i.id} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[12px]">
               <div className="flex justify-between">
                 <strong className="text-ink">{i.type}</strong>
-                <span className="font-mono text-[10.5px] text-faint">{i.time}</span>
+                <span className="font-mono text-[10.5px] text-muted">{i.time}</span>
               </div>
               <p className="text-[11px] text-muted">
                 Urgencia {i.urgency}
@@ -703,7 +753,7 @@ function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   ];
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+    <nav aria-label="Secciones del puesto" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
       <ul className="grid grid-cols-4">
         {items.map((it) => {
           const active = it.id === tab;
@@ -712,10 +762,11 @@ function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
               <button
                 type="button"
                 onClick={() => onChange(it.id)}
-                className={`flex w-full cursor-pointer flex-col items-center gap-1 py-2.5 text-[10.5px] font-bold ${active ? "text-brand" : "text-faint"}`}
+                aria-current={active ? "page" : undefined}
+                className={`flex w-full cursor-pointer flex-col items-center gap-1 py-2.5 text-[10.5px] font-bold ${active ? "text-brand" : "text-muted"}`}
               >
                 <span className={`flex h-7 w-12 items-center justify-center rounded-full ${active ? "bg-brand-surface" : ""}`}>
-                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     {it.icon}
                   </svg>
                 </span>

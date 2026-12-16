@@ -7,10 +7,10 @@ export const metadata: Metadata = {
   title: "Control de Puerta · EventSmart Staff",
 };
 
+// Sin maximumScale: bloquear el zoom impide ampliar a quien lo necesita (WCAG 1.4.4). El zoom
+// accidental por doble toque en el teclado numérico lo evita touch-action: manipulation (StaffMobile).
 export const viewport: Viewport = {
   themeColor: "#ffffff",
-  // Evita zoom accidental al tocar rápido los botones del teclado numérico
-  maximumScale: 1,
 };
 
 async function StaffWithContext() {

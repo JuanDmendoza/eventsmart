@@ -14,9 +14,10 @@ export const statusMeta: Record<
     title: "¡ACCESO PERMITIDO!",
     short: "Permitido",
     sub: "Entrada Permitida",
-    bg: "bg-emerald-500",
-    soft: "bg-emerald-50 border-emerald-200 text-emerald-700",
-    text: "text-emerald-600",
+    // Tonos 600/700: el texto blanco sobre la franja y el texto de color sobre blanco pasan el contraste AA.
+    bg: "bg-emerald-700",
+    soft: "bg-emerald-50 border-emerald-200 text-emerald-800",
+    text: "text-emerald-700",
     icon: "✓",
     instruction: (v) =>
       v.ticket?.pass.startsWith("VIP")
@@ -27,9 +28,9 @@ export const statusMeta: Record<
     title: "YA UTILIZADO",
     short: "Ya Utilizado",
     sub: "Alerta Duplicado",
-    bg: "bg-amber-500",
-    soft: "bg-amber-50 border-amber-200 text-amber-700",
-    text: "text-amber-600",
+    bg: "bg-amber-700",
+    soft: "bg-amber-50 border-amber-200 text-amber-800",
+    text: "text-amber-700",
     icon: "!",
     instruction: (v) =>
       `No permitir ingreso. Primer ingreso: ${v.firstUse?.time ?? "--"} hrs en ${v.firstUse?.gate ?? "otra puerta"}. Solicitar documento y avisar a supervisor.`,
@@ -38,9 +39,9 @@ export const statusMeta: Record<
     title: "DENEGADO",
     short: "Denegado",
     sub: "Boleto Inválido",
-    bg: "bg-rose-500",
-    soft: "bg-rose-50 border-rose-200 text-rose-700",
-    text: "text-rose-600",
+    bg: "bg-rose-600",
+    soft: "bg-rose-50 border-rose-200 text-rose-800",
+    text: "text-rose-700",
     icon: "✕",
     instruction: (v) =>
       v.reason === "error"
@@ -56,6 +57,33 @@ export const statusMeta: Record<
           : "No permitir ingreso. Código no registrado para este evento: verificar con ingreso manual por documento.",
   },
 };
+
+/** Título grande del resultado de una lectura (el motivo concreto si lo hay). */
+export function resultTitle(r: Validation, validTitle = statusMeta.valid.title) {
+  if (r.reason === "error") return "SIN CONEXIÓN";
+  if (r.reason === "paused") return "VALIDACIÓN PAUSADA";
+  if (r.reason === "closed") return "FUERA DE FECHA";
+  if (r.reason === "cancelled") return "BOLETO CANCELADO";
+  if (r.reason === "forged") return "QR NO AUTÉNTICO";
+  return r.status === "valid" ? validTitle : statusMeta[r.status].title;
+}
+
+/**
+ * Anuncia cada lectura a los lectores de pantalla (región viva que no se desmonta: si apareciera
+ * junto con el texto, muchos lectores no la leerían). Un nodo por lectura, así se repite aunque
+ * dos resultados seguidos digan lo mismo.
+ */
+export function ResultAnnouncer({ r }: { r: Validation | null }) {
+  return (
+    <div role="alert" aria-atomic="true" className="sr-only">
+      {r && (
+        <span key={r.id}>
+          {statusMeta[r.status].short}. {r.ticket ? `${r.ticket.holder}, ${r.ticket.pass}, ${r.ticket.zone}.` : ""} {statusMeta[r.status].instruction(r)}
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Selector de puesto: puertas agrupadas por evento. */
 export function StationSelect({
@@ -90,7 +118,7 @@ export function StationSelect({
           </optgroup>
         ))}
       </select>
-      <svg className="pointer-events-none absolute right-2 text-muted" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <svg aria-hidden="true" className="pointer-events-none absolute right-2 text-muted" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.5">
         <polyline points="6 9 12 15 18 9" />
       </svg>
     </label>
@@ -100,7 +128,7 @@ export function StationSelect({
 // Color según la categoría del pase (su nombre lo define cada evento; ver passTier).
 const passTone: Record<AccessType, string> = {
   General: "bg-brand-surface text-brand border-brand-border",
-  VIP: "bg-violet-50 text-violet-600 border-violet-200",
+  VIP: "bg-violet-50 text-violet-700 border-violet-200",
   "Fast-Track / Palco": "bg-amber-50 text-amber-700 border-amber-200",
 };
 
@@ -116,7 +144,7 @@ export function StatusTag({ status, firstGate }: { status: Status; firstGate?: s
   const label = status === "used" && firstGate ? `${m.short} (${firstGate})` : status === "invalid" ? "Denegado" : m.short;
   return (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${m.soft}`}>
-      {m.icon} {label}
+      <span aria-hidden="true">{m.icon}</span> {label}
     </span>
   );
 }
@@ -131,7 +159,7 @@ export function formatDoc(raw: string) {
 
 export function Logo({ small = false }: { small?: boolean }) {
   return (
-    <span className="flex select-none items-center gap-0.5">
+    <span role="img" aria-label="EventSmart" className="flex select-none items-center gap-0.5">
       <span className={`inline-block -translate-y-0.5 font-script leading-[0.65] text-ink ${small ? "text-[34px]" : "text-[42px]"}`}>E</span>
       <span className={`flex flex-col font-display uppercase leading-[0.82] tracking-[0.04em] text-ink ${small ? "text-[11px]" : "text-[13px]"}`}>
         <span>VENT</span>
@@ -163,7 +191,7 @@ export function OfflineBanner({ offline: o }: { offline: OfflineState }) {
     <>
       {!o.online && (
         <p role="status" className="mb-4 rounded-xl border-2 border-sky-300 bg-sky-50 px-4 py-3 text-[12.5px] font-bold text-sky-800">
-          📴 Sin conexión.{" "}
+          <span aria-hidden="true">📴 </span>Sin conexión.{" "}
           {o.manifestAt
             ? `Validando con los boletos descargados a las ${hhmm(o.manifestAt)}. Las lecturas se envían solas al volver la señal.`
             : "No hay boletos descargados en este dispositivo: las lecturas no se pueden validar hasta que vuelva la señal."}
@@ -171,7 +199,8 @@ export function OfflineBanner({ offline: o }: { offline: OfflineState }) {
       )}
       {o.pendingSync > 0 && (
         <p role="status" className="mb-4 rounded-xl border border-sky-200 bg-white px-4 py-2.5 text-[12px] font-semibold text-sky-700">
-          ⏳ {o.pendingSync} {o.pendingSync === 1 ? "lectura pendiente" : "lecturas pendientes"} de sincronizar. No cierres esta página.
+          <span aria-hidden="true">⏳ </span>
+          {o.pendingSync} {o.pendingSync === 1 ? "lectura pendiente" : "lecturas pendientes"} de sincronizar. No cierres esta página.
         </p>
       )}
       {o.conflicts > 0 && (
@@ -203,12 +232,12 @@ export function OfflineBanner({ offline: o }: { offline: OfflineState }) {
 /** Indicador de conexión para la cabecera. */
 export function ConnectionPill({ online }: { online: boolean }) {
   return online ? (
-    <span className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-      <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" /> En línea
+    <span role="status" className="flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+      <span aria-hidden="true" className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" /> En línea
     </span>
   ) : (
-    <span className="flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-      <span className="size-1.5 rounded-full bg-sky-500" /> Sin conexión
+    <span role="status" className="flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-sky-500" /> Sin conexión
     </span>
   );
 }
@@ -217,7 +246,8 @@ export function ConnectionPill({ online }: { online: boolean }) {
 export function ClosedBanner({ reason }: { reason: string }) {
   return (
     <p role="alert" className="mb-4 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-[12.5px] font-bold text-amber-800">
-      📅 {reason} Las lecturas en esta puerta no se registran.
+      <span aria-hidden="true">📅 </span>
+      {reason} Las lecturas en esta puerta no se registran.
     </p>
   );
 }
@@ -225,7 +255,7 @@ export function ClosedBanner({ reason }: { reason: string }) {
 export function PausedBanner() {
   return (
     <p role="alert" className="mb-4 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-[12.5px] font-bold text-rose-700">
-      ⏸ Validación pausada por administración. No se registran ingresos hasta que se reanude.
+      <span aria-hidden="true">⏸ </span>Validación pausada por administración. No se registran ingresos hasta que se reanude.
     </p>
   );
 }
