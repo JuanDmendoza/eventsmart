@@ -47,7 +47,7 @@ export default function WaitlistButton({ eventId, slug, joined }: { eventId: str
         </>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-[11.5px] font-semibold text-rose-600">
+        <p role="alert" className="mt-2 text-[11.5px] font-semibold text-rose-700">
           {error}
         </p>
       )}

@@ -212,7 +212,7 @@ export default function Catalog({ festivals }: { festivals: Festival[] }) {
                     {/* En teléfono (sin hover) el nombre siempre está visible */}
                     <div className="transition-all duration-300 md:translate-y-2 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 md:group-focus-visible:translate-y-0 md:group-focus-visible:opacity-100">
                       <h2 className="text-[12.5px] leading-tight font-extrabold md:text-base tracking-[-0.01em] text-white">{f.name}</h2>
-                      <p className="text-[10px] text-white/90 md:text-[11.5px]">
+                      <p className="text-[10px] text-white md:text-[11.5px]">
                         <span aria-hidden="true">📍 </span>
                         {f.city ?? f.venue}
                       </p>

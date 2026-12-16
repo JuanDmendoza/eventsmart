@@ -28,7 +28,8 @@ test("inicio de sesión con contraseña incorrecta muestra el error", async ({ p
   await page.getByLabel(t.common.emailLabel, { exact: true }).fill(user.email);
   await page.getByLabel(t.auth.password, { exact: true }).fill("no-es-la-clave");
   await page.getByRole("button", { name: t.auth.loginButton }).click();
-  await expect(page.getByRole("alert")).toHaveText(t.auth.wrongCredentials);
+  // Hay otra región role="alert": el anunciador de rutas de Next. Se busca la del formulario por su texto.
+  await expect(page.getByRole("alert").filter({ hasText: t.auth.wrongCredentials })).toBeVisible();
 });
 
 test("inicio y cierre de sesión", async ({ page }) => {

@@ -41,7 +41,7 @@ export default async function ContactoPage() {
             <span className="inline-block align-[-3px] font-script text-[1.35em] font-normal tracking-normal">{t.contact.titleAccent}</span>
             {t.contact.titleEnd}
           </h1>
-          <p className="mt-1 max-w-[480px] text-[13.5px] leading-relaxed text-white/90">{t.contact.intro}</p>
+          <p className="mt-1 max-w-[480px] text-[13.5px] leading-relaxed text-white">{t.contact.intro}</p>
         </div>
       </section>
 

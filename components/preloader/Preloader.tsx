@@ -142,7 +142,7 @@ function TicketFace() {
           ES
         </span>
       </div>
-      <span className="font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-600">{t.preloader.verified}</span>
+      <span className="font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-700">{t.preloader.verified}</span>
     </div>
   );
 }

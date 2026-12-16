@@ -42,7 +42,7 @@ export async function CapacityGlass({ capacity: c, gate }: { capacity: TicketCap
   return (
     <section aria-label={k.card} className="w-full max-w-[340px] rounded-2xl border border-white/20 bg-white/10 p-5 backdrop-blur-md">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-1.5 text-[10px] font-extrabold tracking-[0.08em] text-white/80">
+        <h2 className="flex items-center gap-1.5 text-[10px] font-extrabold tracking-[0.08em] text-white">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0" />
             <circle cx="12" cy="20" r="1" />
@@ -55,12 +55,12 @@ export async function CapacityGlass({ capacity: c, gate }: { capacity: TicketCap
       </div>
       <div className="mt-2 flex items-baseline justify-between">
         <span className="text-[34px] font-extrabold tracking-tight text-white">{fmt(c.current, locale)}</span>
-        <span className="text-[11px] text-white/80">
+        <span className="text-[11px] text-white">
           / {fmt(c.max, locale)} {k.unit}
         </span>
       </div>
       <Bar pct={pct} label={t.tickets.capacity.bar(pct)} dark />
-      <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-white/80">
+      <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-white">
         <span className="flex min-w-0 items-center gap-1.5 truncate font-semibold">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-400" /> {gate ?? t.tickets.gatePending}
         </span>

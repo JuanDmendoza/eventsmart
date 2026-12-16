@@ -44,7 +44,7 @@ export default function ResetPasswordForm({ email }: { email: string }) {
             aria-describedby={mismatch ? "confirm-error" : undefined}
           />
           {mismatch && (
-            <p id="confirm-error" className="mt-1 text-[11.5px] font-semibold text-rose-600">
+            <p id="confirm-error" className="mt-1 text-[11.5px] font-semibold text-rose-700">
               {t.common.passwordMismatch}
             </p>
           )}

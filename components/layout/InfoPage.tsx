@@ -26,8 +26,8 @@ export default function InfoPage({ title, accent, intro, updated, children }: In
             {title}{" "}
             <span className="inline-block align-[-3px] font-script text-[1.35em] font-normal tracking-normal">{accent}</span>
           </h1>
-          <p className="mt-1 max-w-[520px] text-[13.5px] leading-relaxed text-white/90">{intro}</p>
-          {updated && <p className="mt-3 text-[11.5px] font-semibold text-white/85">{updated}</p>}
+          <p className="mt-1 max-w-[520px] text-[13.5px] leading-relaxed text-white">{intro}</p>
+          {updated && <p className="mt-3 text-[11.5px] font-semibold text-white">{updated}</p>}
         </div>
       </section>
 

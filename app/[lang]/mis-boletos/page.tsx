@@ -47,7 +47,7 @@ async function MisBoletos({ locale, t }: { locale: Locale; t: Dictionary }) {
               {t.tickets.hello}{" "}
               <span className="inline-block align-[-3px] font-script text-[1.35em] font-normal tracking-normal">{firstName}</span>
             </h1>
-            <p className="mt-1 max-w-[460px] text-[13.5px] leading-relaxed text-white/90">
+            <p className="mt-1 max-w-[460px] text-[13.5px] leading-relaxed text-white">
               {featured ? (
                 <>
                   <strong>{featured.event.name}</strong>:{" "}

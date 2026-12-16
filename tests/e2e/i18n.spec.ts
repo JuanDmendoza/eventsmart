@@ -34,10 +34,10 @@ test("el selector lleva a la misma página en el otro idioma y lo recuerda", asy
   await page.goto(`/es/eventos/${event.slug}`);
   await expect(page.getByRole("heading", { level: 1, name: event.name })).toBeVisible();
 
-  await page.getByRole("link", { name: `${es.language.switchTo} ${es.language.names.en}` }).first().click();
+  await page.getByRole("link", { name: `en (${es.language.names.en})` }).first().click();
   await expect(page).toHaveURL(new RegExp(`/en/eventos/${event.slug}$`));
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.getByRole("button", { name: en.event.reserve })).toBeVisible();
+  await expect(page.getByRole("link", { name: en.event.loginToReserve })).toBeVisible();
 
   // Sin prefijo, la cookie manda sobre el navegador (que está en español).
   await page.goto("/soporte");

@@ -73,7 +73,7 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
       <input type="hidden" name="qty" value={qty} />
 
       {state?.error && (
-        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] font-semibold text-rose-600">
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] font-semibold text-rose-700">
           {state.error}
         </p>
       )}

@@ -20,7 +20,7 @@ function strength(pw: string) {
 
 const levels = [
   { text: "", bar: "" },
-  { text: "text-rose-600", bar: "bg-rose-400" },
+  { text: "text-rose-700", bar: "bg-rose-400" },
   { text: "text-amber-700", bar: "bg-amber-400" },
   { text: "text-emerald-700", bar: "bg-emerald-400" },
   { text: "text-emerald-700", bar: "bg-emerald-500" },
@@ -96,11 +96,11 @@ export default function RegisterForm() {
           label={
             <>
               {t.auth.confirmPassword}
-              {mismatch && <span className="text-[11px] font-bold text-rose-600">{t.auth.noMatch}</span>}
+              {mismatch && <span className="text-[11px] font-bold text-rose-700">{t.auth.noMatch}</span>}
             </>
           }
           icon={icons.check}
-          iconClass={matches ? "text-emerald-500" : "text-faint"}
+          iconClass={matches ? "text-emerald-700" : "text-faint"}
           placeholder="••••••••••••"
           autoComplete="new-password"
           value={confirm}

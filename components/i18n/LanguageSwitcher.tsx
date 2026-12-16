@@ -28,6 +28,7 @@ function Links({ className }: { className: string }) {
         return current ? (
           <span key={l} aria-current="true" lang={l} className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-extrabold uppercase text-ink">
             {l}
+            <span className="sr-only normal-case"> ({t.language.names[l]})</span>
           </span>
         ) : (
           <NextLink
@@ -37,10 +38,11 @@ function Links({ className }: { className: string }) {
             lang={l}
             // Sin prefetch: no vale la pena precargar cada página en el otro idioma.
             prefetch={false}
-            aria-label={`${t.language.switchTo} ${t.language.names[l]}`}
             className="rounded-md px-2 py-1 text-[11px] font-extrabold uppercase text-muted transition-colors hover:bg-slate-100 hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
           >
+            {/* El nombre accesible empieza por el texto visible ("EN"), como pide WCAG 2.5.3. */}
             {l}
+            <span className="sr-only normal-case"> ({t.language.names[l]})</span>
           </NextLink>
         );
       })}

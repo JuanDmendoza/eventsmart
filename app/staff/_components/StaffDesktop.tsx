@@ -161,7 +161,7 @@ export default function StaffDesktop({ v, operator, stations, onStationChange }:
                   <p className="text-[11px] font-extrabold">
                     {m.icon} {s === "valid" ? "VÁLIDO" : s === "used" ? "YA UTILIZADO" : "DENEGADO"}
                   </p>
-                  <p className="text-[10.5px] font-semibold opacity-80">{m.sub}</p>
+                  <p className="text-[10.5px] font-semibold">{m.sub}</p>
                 </div>
               );
             })}

@@ -17,7 +17,7 @@ export function TicketDevice() {
             <span className="size-2.5 rounded-sm bg-brand" />
             {t.live}
           </span>
-          <span className="flex items-center gap-1 text-emerald-600">
+          <span className="flex items-center gap-1 text-emerald-700">
             <span className="size-1.5 animate-pulse-dot rounded-full bg-emerald-500" />
             {t.activeTicket}
           </span>
@@ -26,10 +26,10 @@ export function TicketDevice() {
         <div className="mx-3 rounded-2xl bg-linear-to-br from-brand to-brand-dark p-3.5 text-white">
           <div className="flex items-center justify-between">
             <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[8px] font-extrabold text-ink">{t.vip}</span>
-            <span className="font-mono text-[8px] text-white/70">#ES-99281</span>
+            <span className="font-mono text-[8px] text-white">#ES-99281</span>
           </div>
           <p className="mt-2 text-[15px] font-extrabold">Solaris Music Fest 2025</p>
-          <p className="text-[9px] text-white/75">{t.gateInfo}</p>
+          <p className="text-[9px] text-white">{t.gateInfo}</p>
         </div>
 
         <div className="flex flex-col items-center px-4 py-5">
@@ -59,7 +59,7 @@ export function TicketDevice() {
           </span>
           <span>
             <span className="block text-[7px] font-bold text-faint">{t.state}</span>
-            <span className="font-bold text-emerald-600">{t.verified}</span>
+            <span className="font-bold text-emerald-700">{t.verified}</span>
           </span>
         </div>
       </div>
@@ -87,7 +87,7 @@ export function DashboardDevice() {
             <span className="size-2.5 rounded-full bg-emerald-400" />
             <span className="ml-2 text-[11px] font-extrabold">GateControl Pro · Arena CDMX</span>
           </div>
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-600">
+          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">
             {t.online}
           </span>
         </div>
@@ -112,7 +112,7 @@ export function DashboardDevice() {
               </div>
               <div className="rounded-lg bg-white p-2.5 shadow-sm">
                 <p className="text-[8px] font-bold text-faint">{t.venueCapacity}</p>
-                <p className="text-lg font-extrabold text-emerald-600">
+                <p className="text-lg font-extrabold text-emerald-700">
                   82.4% <span className="text-[9px] font-bold text-muted">{t.capacity}</span>
                 </p>
               </div>
@@ -141,7 +141,7 @@ export function DashboardDevice() {
                         <span className="block text-[8px] text-faint">{s.detail}</span>
                       </span>
                     </span>
-                    <span className="text-[9px] font-extrabold text-emerald-600">{t.approved}</span>
+                    <span className="text-[9px] font-extrabold text-emerald-700">{t.approved}</span>
                   </div>
                 ))}
               </div>
@@ -152,7 +152,7 @@ export function DashboardDevice() {
                 <p className="text-[8px] font-bold text-faint">{t.totalEntries}</p>
                 <p className="text-xl font-extrabold">4,892</p>
               </div>
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-600">+18%</span>
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">+18%</span>
             </div>
           </div>
         </div>

@@ -41,7 +41,7 @@ export default function AuthShell({ children, device }: { children: React.ReactN
 
         <div className="relative">
           <h2 className="max-w-[420px] text-[30px] font-extrabold leading-tight tracking-[-0.02em]">{t.auth.panelTitle}</h2>
-          <p className="mt-4 max-w-[440px] text-[13px] leading-relaxed text-white/75">{t.auth.panelText}</p>
+          <p className="mt-4 max-w-[440px] text-[13px] leading-relaxed text-white">{t.auth.panelText}</p>
         </div>
 
         {/* Maqueta decorativa con datos de ejemplo: los lectores de pantalla la omiten. */}
@@ -49,7 +49,7 @@ export default function AuthShell({ children, device }: { children: React.ReactN
           {device}
         </div>
 
-        <div className="relative flex items-center justify-between border-t border-white/15 pt-5 text-[11px] font-semibold text-white/70">
+        <div className="relative flex items-center justify-between border-t border-white/15 pt-5 text-[11px] font-semibold text-white">
           <span>EventSmart Security Cloud</span>
           <span>v3.4.1</span>
         </div>

@@ -10,7 +10,7 @@ const input =
 
 const FieldError = ({ id, children }: { id: string; children?: string }) =>
   children ? (
-    <span id={id} className="mt-1 block text-[11.5px] font-semibold text-rose-600">
+    <span id={id} className="mt-1 block text-[11.5px] font-semibold text-rose-700">
       {children}
     </span>
   ) : null;
@@ -42,7 +42,7 @@ function Form({ onReset }: { onReset: () => void }) {
         role="status"
         className="flex flex-col items-center rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-12 text-center outline-none"
       >
-        <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+        <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5">
             <polyline points="20 6 9 17 4 12" />
           </svg>
@@ -67,7 +67,7 @@ function Form({ onReset }: { onReset: () => void }) {
       className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
     >
       {state?.error && (
-        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-[12.5px] font-semibold text-rose-600">
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-[12.5px] font-semibold text-rose-700">
           {state.error}
         </p>
       )}
