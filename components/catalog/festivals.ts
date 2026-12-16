@@ -14,6 +14,9 @@ export type CatalogFilter = "todos" | "electronica" | "indie" | "cultural" | "ur
 
 export type TagTone = "white" | "red" | "green" | "gold";
 
+/** Etiqueta de la tarjeta: el estado del evento o "últimos lugares" (se traduce con t.catalog.tags). */
+export type TagKey = EventStatus | "lastSeats";
+
 export type Festival = {
   id: string;
   name: string;
@@ -26,7 +29,7 @@ export type Festival = {
   status: EventStatus;
   /** Porcentaje del aforo reservado (0–100). */
   occupancy: number;
-  tag: string;
+  tag: TagKey;
   tone: TagTone;
   category: Category | null;
   /** Alto en px en escritorio; en teléfono se escala (ver Catalog). */
@@ -36,23 +39,13 @@ export type Festival = {
   background: string;
 };
 
-export const categories: { id: CatalogFilter; label: string }[] = [
-  { id: "todos", label: "Todos los Eventos" },
-  { id: "electronica", label: "Música Electrónica" },
-  { id: "indie", label: "Indie & Rock" },
-  { id: "cultural", label: "Festivales Culturales" },
-  { id: "urbano", label: "Urbano & Trap" },
-  { id: "deportes", label: "Deportes" },
-];
+/** Filtros del catálogo, en orden (los nombres están en t.catalog.filters). */
+export const categories: CatalogFilter[] = ["todos", "electronica", "indie", "cultural", "urbano", "deportes"];
 
 export type CatalogSort = "relevancia" | "fecha" | "populares" | "nombre";
 
-export const sortOptions: { id: CatalogSort; label: string }[] = [
-  { id: "relevancia", label: "Relevancia" },
-  { id: "fecha", label: "Fecha más próxima" },
-  { id: "populares", label: "Más populares" },
-  { id: "nombre", label: "Nombre (A–Z)" },
-];
+/** Órdenes del catálogo (los nombres están en t.catalog.sort). */
+export const sortOptions: CatalogSort[] = ["relevancia", "fecha", "populares", "nombre"];
 
 /** En curso primero, luego en venta y al final los que aún no abren venta. */
 const STATUS_RANK: Record<EventStatus, number> = { live: 0, selling: 1, upcoming: 2, done: 3 };
@@ -68,16 +61,16 @@ function searchRank(f: Festival, search: string) {
 const byDate = (a: Festival, b: Festival) => a.startsOn.localeCompare(b.startsOn);
 
 /** Devuelve una copia ordenada; `search` (ya en minúsculas) solo pesa en "relevancia". */
-export function sortFestivals(list: Festival[], sort: CatalogSort, search = ""): Festival[] {
+export function sortFestivals(list: Festival[], sort: CatalogSort, search = "", locale = "es"): Festival[] {
   const cmp: Record<CatalogSort, (a: Festival, b: Festival) => number> = {
     relevancia: (a, b) =>
       searchRank(a, search) - searchRank(b, search) ||
       STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
       b.occupancy - a.occupancy ||
       byDate(a, b),
-    fecha: (a, b) => byDate(a, b) || a.name.localeCompare(b.name, "es"),
+    fecha: (a, b) => byDate(a, b) || a.name.localeCompare(b.name, locale),
     populares: (a, b) => b.occupancy - a.occupancy || byDate(a, b),
-    nombre: (a, b) => a.name.localeCompare(b.name, "es"),
+    nombre: (a, b) => a.name.localeCompare(b.name, locale),
   };
   return [...list].sort(cmp[sort]);
 }

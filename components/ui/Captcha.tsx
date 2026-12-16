@@ -65,7 +65,8 @@ export default function Captcha({ resetKey, className = "" }: { resetKey?: unkno
         widget.current = t.render(el, {
           sitekey: SITE_KEY,
           "response-field-name": CAPTCHA_FIELD,
-          language: "es",
+          // Mismo idioma que la página (<html lang>, que pone el layout de cada sección).
+          language: document.documentElement.lang === "en" ? "en" : "es",
           theme: "light",
           size: "flexible",
         });

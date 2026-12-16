@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { startTransition, useActionState, useState } from "react";
-import { reserveTickets } from "@/app/(public)/eventos/[slug]/actions";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { reserveTickets } from "@/app/[lang]/(public)/eventos/[slug]/actions";
+import { useLocale, useT } from "@/components/i18n/I18nProvider";
+import Link from "@/components/i18n/Link";
 import Captcha from "@/components/ui/Captcha";
 import { formatPrice } from "@/lib/passes";
 import type { PublicPass } from "@/lib/types";
@@ -22,7 +23,14 @@ type Props = {
 
 /** Reserva de boletos: pase, cantidad y titular de cada boleto (el primero, quien compra). */
 export default function ReserveForm({ eventId, slug, passes, remaining, buyer, userCancellable }: Props) {
+  const t = useT();
+  const locale = useLocale();
   const [state, action, pending] = useActionState(reserveTickets, undefined);
+  // Tras reservar, el foco va a la confirmación (si no, quedaría en un botón que ya no existe).
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state?.codes) doneRef.current?.focus();
+  }, [state?.codes]);
   // Primer pase que aún tenga lugares (left null = sin tope propio).
   const [pass, setPass] = useState((passes.find((p) => p.left !== 0) ?? passes[0]).pass);
   const [qty, setQty] = useState(1);
@@ -32,11 +40,9 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
 
   if (state?.codes) {
     return (
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-5 text-center">
-        <p className="text-[15px] font-extrabold text-emerald-700">¡Reserva confirmada!</p>
-        <p className="mt-1 text-[12.5px] text-muted">
-          {state.codes.length === 1 ? "Tu boleto ya está" : `Tus ${state.codes.length} boletos ya están`} en Mis Boletos con su código QR.
-        </p>
+      <div ref={doneRef} tabIndex={-1} role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-5 text-center outline-none">
+        <p className="text-[15px] font-extrabold text-emerald-700">{t.event.confirmed}</p>
+        <p className="mt-1 text-[12.5px] text-muted">{t.event.confirmedText(state.codes.length)}</p>
         <ul className="mt-3 space-y-1 font-mono text-[14px] font-bold text-ink">
           {state.codes.map((c) => (
             <li key={c}>{c}</li>
@@ -46,7 +52,7 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
           href="/mis-boletos"
           className="mt-4 inline-block rounded-lg bg-brand px-4 py-2.5 text-[12.5px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] hover:bg-brand-dark"
         >
-          Ver mis boletos
+          {t.event.seeMyTickets}
         </Link>
       </div>
     );
@@ -73,14 +79,14 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
       )}
 
       <fieldset>
-        <legend className="mb-2 text-[12px] font-bold text-ink">Tipo de pase</legend>
+        <legend className="mb-2 text-[12px] font-bold text-ink">{t.event.passType}</legend>
         <div className="space-y-2">
           {passes.map((p) => {
             const soldOut = p.left === 0;
             return (
               <label
                 key={p.pass}
-                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
+                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-brand ${
                   soldOut
                     ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
                     : p.pass === pass
@@ -105,11 +111,11 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
                     <span className="block text-[13px] font-extrabold text-ink">{p.pass}</span>
                     <span className="block text-[11px] text-muted">
                       {p.zone}
-                      {soldOut ? " · Agotado" : p.left !== null && p.left <= 20 ? ` · Quedan ${p.left}` : ""}
+                      {soldOut ? t.event.passSoldOut : p.left !== null && p.left <= 20 ? t.event.passLeft(p.left) : ""}
                     </span>
                   </span>
                 </span>
-                <span className={`text-[13px] font-extrabold ${soldOut ? "text-muted line-through" : "text-ink"}`}>{formatPrice(p.price)}</span>
+                <span className={`text-[13px] font-extrabold ${soldOut ? "text-muted line-through" : "text-ink"}`}>{formatPrice(p.price, locale)}</span>
               </label>
             );
           })}
@@ -117,11 +123,11 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
       </fieldset>
 
       <label className="block">
-        <span className="mb-1.5 block text-[12px] font-bold text-ink">Cantidad</span>
+        <span className="mb-1.5 block text-[12px] font-bold text-ink">{t.event.quantity}</span>
         <select value={qty} onChange={(e) => setQty(Number(e.target.value))} className={`${inputCls} cursor-pointer`}>
           {Array.from({ length: maxQty }, (_, i) => i + 1).map((n) => (
             <option key={n} value={n}>
-              {n} {n === 1 ? "boleto" : "boletos"}
+              {t.event.tickets(n)}
             </option>
           ))}
         </select>
@@ -129,18 +135,16 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
 
       {Array.from({ length: qty }, (_, i) => (
         <fieldset key={i} className="rounded-xl border border-slate-200 p-3.5">
-          <legend className="px-1 text-[11.5px] font-bold text-muted">
-            Titular del boleto {qty > 1 ? i + 1 : ""}
-            {i === 0 ? " (tú)" : ""}
-          </legend>
+          <legend className="px-1 text-[11.5px] font-bold text-muted">{t.event.holder(qty > 1 ? i + 1 : null, i === 0)}</legend>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <input
               name={`holder_${i}_name`}
               required
               maxLength={120}
               defaultValue={i === 0 ? buyer.name : ""}
-              placeholder="Nombre y apellido"
-              aria-label={`Nombre del titular ${i + 1}`}
+              autoComplete={i === 0 ? "name" : "off"}
+              placeholder={t.common.namePlaceholder}
+              aria-label={t.event.holderName(i + 1)}
               className={inputCls}
             />
             <input
@@ -148,20 +152,22 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
               required
               maxLength={20}
               defaultValue={i === 0 ? (buyer.doc ?? "") : ""}
-              placeholder="Documento (cédula)"
-              aria-label={`Documento del titular ${i + 1}`}
+              placeholder={t.common.documentId}
+              aria-label={t.event.holderDoc(i + 1)}
               className={`${inputCls} font-mono`}
             />
           </div>
           <label className="mt-2 flex cursor-pointer items-center gap-2 text-[12px] text-ink">
-            <input type="checkbox" name={`holder_${i}_adult`} defaultChecked className="size-4 accent-brand" /> Mayor de edad (+18)
+            <input type="checkbox" name={`holder_${i}_adult`} defaultChecked className="size-4 accent-brand" /> {t.event.adult}
           </label>
         </fieldset>
       ))}
 
       <div className="flex items-center justify-between border-t border-slate-100 pt-3">
-        <span className="text-[12.5px] font-semibold text-muted">Total</span>
-        <span className="text-[18px] font-extrabold text-ink">{formatPrice(offer.price * qty)}</span>
+        <span className="text-[12.5px] font-semibold text-muted">{t.event.total}</span>
+        <span className="text-[18px] font-extrabold text-ink" aria-live="polite">
+          {formatPrice(offer.price * qty, locale)}
+        </span>
       </div>
 
       <Captcha resetKey={state} />
@@ -169,14 +175,15 @@ export default function ReserveForm({ eventId, slug, passes, remaining, buyer, u
       <button
         type="submit"
         disabled={pending}
+        aria-busy={pending}
         className="w-full cursor-pointer rounded-xl bg-brand py-3.5 text-[13.5px] font-bold text-white shadow-[0_4px_12px_rgba(37,99,235,0.25)] transition-colors hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70"
       >
-        {pending ? "Reservando…" : offer.price === 0 ? "Reservar gratis" : "Reservar boletos"}
+        {pending ? t.event.reserving : offer.price === 0 ? t.event.reserveFree : t.event.reserve}
       </button>
 
-      <p className="text-center text-[11px] leading-relaxed text-faint">
-        {offer.price > 0 && "El pago se realiza en taquilla presentando tu boleto. "}
-        {userCancellable ? "Puedes cancelar tus boletos sin usar hasta el día anterior al evento." : "Este evento no admite cancelaciones."}
+      <p className="text-center text-[11px] leading-relaxed text-muted">
+        {offer.price > 0 && t.event.payAtBox}
+        {userCancellable ? t.event.cancellable : t.event.notCancellable}
       </p>
     </form>
   );
